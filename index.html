@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#862133">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recogida">
-<link rel="manifest" href="manifest.json?v=190">
+<link rel="manifest" href="manifest.json?v=191">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Recogida de Leche · El Hidalgo</title>
@@ -28,7 +28,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{background:var(--bg)}
+html,body{background:var(--bg);overscroll-behavior-y:none}
 body{color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.45}
 .app{max-width:480px;margin:0 auto;padding-inline:16px;padding-block:16px 48px}
 /* Recepción: pantalla de cuadro (15" o más, horizontal) */
@@ -390,7 +390,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v190 · 31/10/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v191 · 27/11/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -401,11 +401,21 @@ let S = Object.assign({}, S0, cargar() || {});
 // Migración: viajes en curso guardados antes de la clave código|especie
 (S.list || []).forEach(x => { if (x.k) return; const g = (S.datos && S.datos.ganaderos || []).find(g => g.cod === x.cod) || { cod: x.cod, esp: 'O' }; x.esp = g.esp; x.k = g.cod + '|' + g.esp; if (S.rec && S.rec[x.cod]) { S.rec[x.k] = S.rec[x.cod]; delete S.rec[x.cod]; } });
 const U = { view: null, camMode: null, nt: null, map: null, volver: null, vistaPrev: null, pos: null, ocupado: false };
-function cargar() { try { return JSON.parse(localStorage.getItem(LS)); } catch (e) { return null; } }
-function persistir() { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }
+/* Memoria del aparato. Si el navegador no deja guardar (memoria llena: las apps de ximo1800.github.io la comparten), lo metido
+   se queda en la memoria de la app y se borra lo viejo (hojas de días pasados) para hacer sitio. */
+const MEMLS = {}; let lsAviso = false;
+function lsGet(k) { if (k in MEMLS) return MEMLS[k]; try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsLimpiar() { try { const lim = Date.now() - 5 * 864e5, fN = d => { const m = /(\d{2})\/(\d{2})\/(\d{4})$/.exec(d); return m ? new Date(+m[3], m[2] - 1, +m[1]).getTime() : 0; };
+  Object.keys(localStorage).forEach(k => { if (/^rl_(c2|r3)_/.test(k) && fN(k) && fN(k) < lim) localStorage.removeItem(k); }); } catch (e) {} }
+function lsSet(k, v) { MEMLS[k] = v; try { localStorage.setItem(k, v); } catch (e) { lsLimpiar(); try { localStorage.setItem(k, v); } catch (e2) {
+  if (!lsAviso) { lsAviso = true; setTimeout(() => { try { toast('Esta tablet no tiene sitio para guardar: no recargues la página hasta que se envíe'); } catch (e3) {} }, 0); } } } }
+lsLimpiar();
+function cargar() { try { return JSON.parse(lsGet(LS)); } catch (e) { return null; } }
+function persistir() { try { lsSet(LS, JSON.stringify(S)); } catch (e) {} }
 /* La app abierta dos veces en el mismo móvil (icono instalado y una pestaña de Chrome, p. ej.): cuando una guarda, la otra lo
    recoge al momento. Si en una se cierra o cambia el viaje, la otra deja de tenerlo abierto (no se puede seguir apuntando en él). */
 window.addEventListener('storage', e => {
+  if (e.key && e.key in MEMLS) { if (e.newValue == null) delete MEMLS[e.key]; else MEMLS[e.key] = e.newValue; }
   if (e.key !== LS || !e.newValue) return;
   let n; try { n = JSON.parse(e.newValue); } catch (x) { return; }
   const antes = S.viaje && S.viaje.id; S = Object.assign({}, S0, n);
@@ -1762,8 +1772,8 @@ function c2DeRecep(x) {
       arr2: !!o2, arr2Dep: o2 ? String(o2.dep) : '', arr2L: o2 ? String(o2.l) : '', arr2Pos: o2 ? (/DELANTE/.test(o2.tipo) ? 'ant' : 'post') : '' }; });
   return t;
 }
-function c2Leer() { try { return JSON.parse(localStorage.getItem(c2Clave()) || '{}'); } catch (e) { return {}; } }
-function c2Escribir() { try { localStorage.setItem(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} if (R.modo === 'c2') c2Programar(); }
+function c2Leer() { try { return JSON.parse(lsGet(c2Clave()) || '{}'); } catch (e) { return {}; } }
+function c2Escribir() { try { lsSet(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} if (R.modo === 'c2') c2Programar(); }
 /* ENVÍO SOLO: unos 30 s después del último cambio se manda el parte (los camiones terminados que cuadran; los que están a medias
    conservan lo que ya hubiera en la hoja) y se rehace el fichero del día, para que oficina lo pueda recoger cuando quiera. */
 // Otro aparato mandó el parte después de lo que tiene este: el servidor no deja machacarlo
@@ -1772,7 +1782,7 @@ function c2Conflicto(e) { const m = String((e && e.message) || ''); if (!m.start
 function c2DeLaHoja(todo) { const v0 = C2.st || {}, enSrv = id => !!(R.viajes.find(x => x.id === id) || {}).recep;
   const cola = todo ? [] : (v0.orden || []).filter(id => !/^AG/.test(id) && !enSrv(id) && !(v0.envIds || []).includes(id)), t = {}; cola.forEach(id => { if (v0.t && v0.t[id]) t[id] = v0.t[id]; });
   C2.st = { t, orden: [], cola, ext: (v0.ext || []).filter(e => cola.includes(e.id) || enSrv(e.id)), base: (R.parte || {}).sello || '', rv: 2 }; C2.conf = null; C2.err = '';
-  try { localStorage.setItem(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} }
+  try { lsSet(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} }
 function c2Programar(ms) { clearTimeout(C2.tA); C2.pend = true; C2.tA = setTimeout(c2Auto, ms == null ? 30000 : ms); }
 async function c2Auto() {
   clearTimeout(C2.tA); if (!C2.pt || R.modo !== 'c2' || !C2.st || C2.conf) return;
@@ -1783,7 +1793,7 @@ async function c2Auto() {
     C2.st.base = r.sello || C2.st.base || ''; C2.conf = null;
     const prev = C2.st.envIds || []; C2.st.envIds = P.completos.map(z => z.viajeId).concat(P.mantener.filter(id => prev.includes(id) || (R.viajes.find(z => z.id === id) || {}).recep));
     C2.st.envH = P.hAuto; C2.st.envHora = String(r.hora).slice(-5); C2.st.envN = C2.st.envIds.length; C2.err = ''; C2.pend = false;
-    try { localStorage.setItem(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} }
+    try { lsSet(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} }
   catch (e) { if (c2Conflicto(e)) { C2.pend = false; C2.err = 'otro aparato ha enviado después'; } else { C2.err = esRed(e) ? 'sin conexión, se reintenta' : e.message; c2Programar(60000); } }
   finally { C2.enviando = false; if (C2.vivo) C2.vivo(); }
 }
@@ -2134,8 +2144,8 @@ function contadores2(v, u) {
    guardar (con su firma). Se puede empezar un camión en una y seguirlo en la otra. Cada leche va en un compartimento. */
 const R3 = { st: null, eds: {} };
 const r3Clave = () => 'rl_r3_' + R.dia;   // solo qué camiones están en la hoja y en qué orden; los datos van en el borrador común
-function r3Leer() { try { return JSON.parse(localStorage.getItem(r3Clave()) || '{}'); } catch (e) { return {}; } }
-function r3Escribir() { try { localStorage.setItem(r3Clave(), JSON.stringify(R3.st)); } catch (e) {} }
+function r3Leer() { try { return JSON.parse(lsGet(r3Clave()) || '{}'); } catch (e) { return {}; } }
+function r3Escribir() { try { lsSet(r3Clave(), JSON.stringify(R3.st)); } catch (e) {} }
 function recepcion3(v, u) {
   const st = R3.st = r3Leer(); st.orden = st.orden || []; st.ext = st.ext || [];
   const cal = !!D().calidad, ofi = !!D().oficina, editable = R.esHoy || ofi || cal;
@@ -2153,7 +2163,7 @@ function recepcion3(v, u) {
     if (x.cal && R3.eds[x.id]) return R3.eds[x.id];
     const E = edNuevo2(x); if (x.cal) R3.eds[x.id] = E; return E; };
   const graba = E => { E.tocado = true; if (E.x.cal) { R3.eds[E.x.id] = E; return; }   // guardado: el cambio no vale hasta Guardar
-    const t = borrTodos(); t[borrClave(E.x, true)] = { ed: E, h: new Date().toTimeString().slice(0, 5), dia: R.dia }; try { localStorage.setItem(LS_BORR, JSON.stringify(t)); } catch (e) {} };
+    const t = borrTodos(); t[borrClave(E.x, true)] = { ed: E, h: new Date().toTimeString().slice(0, 5), dia: R.dia }; try { lsSet(LS_BORR, JSON.stringify(t)); } catch (e) {} };
   const ppal = c => (c.reps.find(r => (r.tipo || 'PRINCIPAL') === 'PRINCIPAL') || {}).dep || '';
   const extras = c => c.reps.filter(r => (r.tipo || 'PRINCIPAL') !== 'PRINCIPAL');
   const resto = c => Math.round((num(c.contador) || 0) - extras(c).reduce((a, r) => a + (num(r.l) || 0), 0));
@@ -2708,7 +2718,7 @@ function padFirma(cv, clave, estEl, borrEl) {
   cv.onpointerup = fin; cv.onpointercancel = fin; cv.onpointerleave = fin;
   const bb = borrEl || $('#reFirmaBorrar'); if (bb) bb.onclick = () => { delete FIRMAS[clave]; g.clearRect(0, 0, w, h); trazo = false; const est = EST(); if (est) est.textContent = 'Sin firmar'; };
 }
-const borrTodos = () => { try { return JSON.parse(localStorage.getItem(LS_BORR) || '{}'); } catch (e) { return {}; } };
+const borrTodos = () => { try { return JSON.parse(lsGet(LS_BORR) || '{}'); } catch (e) { return {}; } };
 const borrClave = (x, porEsp) => (porEsp ? 'cal' : 'rec') + '|' + R.dia + '|' + x.id;
 const hayBorrador = (x, porEsp) => !!borrTodos()[borrClave(x, porEsp)];
 /** Un registro YA GUARDADO no deja borrador: lo que se toque y no se guarde se pierde al salir (lo de la hoja no cambia). */
@@ -2716,9 +2726,9 @@ const edGuardado = E => !!(E && E.x && (E.porEsp ? E.x.cal : E.x.recep));
 function guardarBorrador() {
   const E = R.ed; if (!E || !E.tocado || edGuardado(E)) return;
   const t = borrTodos(); t[borrClave(E.x, E.porEsp)] = { ed: E, h: new Date().toTimeString().slice(0, 5), dia: R.dia };
-  try { localStorage.setItem(LS_BORR, JSON.stringify(t)); } catch (e) {}
+  try { lsSet(LS_BORR, JSON.stringify(t)); } catch (e) {}
 }
-function borrarBorrador(x, porEsp) { const t = borrTodos(); delete t[borrClave(x, porEsp)]; try { localStorage.setItem(LS_BORR, JSON.stringify(t)); } catch (e) {} }
+function borrarBorrador(x, porEsp) { const t = borrTodos(); delete t[borrClave(x, porEsp)]; try { lsSet(LS_BORR, JSON.stringify(t)); } catch (e) {} }
 function conBorrador(x) {   // al abrir un camión: si hay algo a medias, se recupera tal cual
   const b = borrTodos()[borrClave(x, R.ed.porEsp)];
   if (b && edGuardado(R.ed)) { borrarBorrador(x, R.ed.porEsp); return; }   // de versiones anteriores: se tira, manda lo guardado
@@ -2727,7 +2737,7 @@ function conBorrador(x) {   // al abrir un camión: si hay algo a medias, se rec
 (() => {   // los borradores de hace más de 3 días se tiran
   const t = borrTodos(), lim = Date.now() - 3 * 864e5; let cambia = false;
   Object.keys(t).forEach(k => { const [d, m, y] = String(t[k].dia || '').split('/').map(Number); if (!y || new Date(y, m - 1, d).getTime() < lim) { delete t[k]; cambia = true; } });
-  if (cambia) try { localStorage.setItem(LS_BORR, JSON.stringify(t)); } catch (e) {}
+  if (cambia) try { lsSet(LS_BORR, JSON.stringify(t)); } catch (e) {}
 })();
 ['input', 'change', 'click'].forEach(ev => document.addEventListener(ev, e => {
   if (U.view !== 'vRecepC' || !R.ed || !e.target.closest('#vRecepC') || e.target.closest('#reBorrar, #reBorrarOk, #reBorrarNo, #reGuardar, #reFirmaSola, #reFirmaBorrar, #reFirmaPad, #reCalElim, #reCalEl')) return;

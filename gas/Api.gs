@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 25;
+const API_VERSION = 26;
 
 function doPost(e) {
   try {
@@ -1830,12 +1830,19 @@ function unirViajes(idA, idB, mapa, usuario) {
     if (/ANULADO|TRASVASE/.test(vA.ESTADO)) throw new Error('El viaje ' + idA + ' ya está ' + vA.ESTADO);
     hoja_('RECEPCION_CAMION', CAB_RECEP_CAM);
     if (buscar_('RECEPCION_CAMION', 'VIAJE_ID', idA) || buscar_('RECEPCION_CAMION', 'VIAJE_ID', idB)) throw new Error('Alguno ya tiene la recepción guardada: anúlala primero.');
-    const t = tabla_('RECOGIDAS'), deA = t.filas.filter(function (r) { return r.VIAJE_ID === idA; });
-    const idsB = {}; t.filas.forEach(function (r) { if (r.VIAJE_ID === idB) idsB[r.REC_ID] = 1; });
-    // Primero se comprueba todo; después se cambia
-    deA.forEach(function (r) {
+    const t = tabla_('RECOGIDAS'); let deA = t.filas.filter(function (r) { return r.VIAJE_ID === idA; });
+    const idsB = {}; t.filas.forEach(function (r) { if (r.VIAJE_ID === idB) idsB[r.REC_ID] = r; });
+    const no = function (r) { return String(r.NO_RECOGIDO).toUpperCase() === 'SI'; }, borrar = [], borrados = [];
+    // Primero se comprueba todo; después se cambia. Un ganadero en los dos viajes: si en uno es «No recogido», se queda el otro
+    deA = deA.filter(function (r) {
+      const b = idsB[String(r.REC_ID).replace(idA, idB)];
+      if (b) {
+        if (no(r)) { borrar.push(r._fila); borrados.push([r.CODIGO, idA]); return false; }
+        if (no(b)) { borrar.push(b._fila); borrados.push([b.CODIGO, idB]); }
+        else throw new Error('El ganadero ' + r.CODIGO + ' ' + r.ESPECIE + ' tiene litros en los dos viajes (' + r.LITROS + ' y ' + b.LITROS + ' l): corrige uno antes de juntarlos.');
+      }
       ['DESTINO', 'DESTINO_2', 'DESTINO_3'].forEach(function (c) { const d = String(r[c] || '').trim(); if (d && !mapa.hasOwnProperty(d)) throw new Error('Destino sin traducir: ' + d + ' (' + r.CODIGO + ')'); });
-      if (idsB[String(r.REC_ID).replace(idA, idB)]) throw new Error('El ganadero ' + r.CODIGO + ' ' + r.ESPECIE + ' ya está en el viaje ' + idB);
+      return true;
     });
     const cuando = ahora_('dd/MM/yyyy HH:mm'), quien = usuario || ('Arreglo ' + cuando);
     const shK = hoja_('CAMBIOS', ['FECHA_HORA', 'USUARIO', 'VIAJE_ID', 'DECA_NUM', 'FECHA_VIAJE', 'REC_ID', 'CODIGO', 'CAMPO', 'ANTES', 'DESPUES', 'MOTIVO']);
@@ -1846,6 +1853,8 @@ function unirViajes(idA, idB, mapa, usuario) {
       ['DESTINO', 'DESTINO_2', 'DESTINO_3'].forEach(function (c) { const d = String(r[c] || '').trim(); if (d) { upd[c] = mapa[d]; log.push([cuando, quien, idB, vB.DECA_NUM, vB.FECHA, nuevoId, r.CODIGO, c, d, mapa[d], motivo]); } });
       actualizar_('RECOGIDAS', r._fila, upd);
     });
+    borrados.forEach(function (z) { log.push([cuando, quien, z[1], '', vB.FECHA, '', z[0], 'RECOGIDA', 'No recogido', '(quitada: está recogido en el otro viaje)', motivo]); });
+    borrar.sort(function (a, b) { return b - a; }).forEach(function (f) { t.sh.deleteRow(f); });
     const rutas = split_(vA.RUTAS).concat(split_(vB.RUTAS)).map(pad2_).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort().join(',');
     const total = tabla_('RECOGIDAS').filas.filter(function (r) { return r.VIAJE_ID === idB && r.NO_RECOGIDO !== 'SI'; }).reduce(function (a, r) { return a + numES_(r.LITROS); }, 0);
     const cfg = cfg_();

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#862133">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recogida">
-<link rel="manifest" href="manifest.json?v=196">
+<link rel="manifest" href="manifest.json?v=197">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Recogida de Leche · El Hidalgo</title>
@@ -391,7 +391,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v196 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v197 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -409,7 +409,7 @@ function lsGet(k) { if (k in MEMLS) return MEMLS[k]; try { return localStorage.g
 function lsLimpiar() { try { const lim = Date.now() - 5 * 864e5, fN = d => { const m = /(\d{2})\/(\d{2})\/(\d{4})$/.exec(d); return m ? new Date(+m[3], m[2] - 1, +m[1]).getTime() : 0; };
   Object.keys(localStorage).forEach(k => { if (/^rl_(c2|r3)_/.test(k) && fN(k) && fN(k) < lim) localStorage.removeItem(k); }); } catch (e) {} }
 function lsSet(k, v) { MEMLS[k] = v; try { localStorage.setItem(k, v); } catch (e) { lsLimpiar(); try { localStorage.setItem(k, v); } catch (e2) {
-  if (!lsAviso) { lsAviso = true; setTimeout(() => { try { toast('Esta tablet no tiene sitio para guardar: no recargues la página hasta que se envíe'); } catch (e3) {} }, 0); } } } }
+  U.lsFallo = true; if (!lsAviso) { lsAviso = true; setTimeout(() => { try { toast('Esta tablet no tiene sitio para guardar: no recargues la página hasta que se envíe'); } catch (e3) {} }, 0); } } } }
 lsLimpiar();
 function cargar() { try { return JSON.parse(lsGet(LS)); } catch (e) { return null; } }
 function persistir() { try { lsSet(LS, JSON.stringify(S)); } catch (e) {} }
@@ -1815,11 +1815,11 @@ function c2DeLaHoja(todo) { const v0 = C2.st || {}, enSrv = id => !!(R.viajes.fi
   const cola = todo ? [] : (v0.orden || []).filter(id => !/^AG/.test(id) && !enSrv(id) && !(v0.envIds || []).includes(id)), t = {}; cola.forEach(id => { if (v0.t && v0.t[id]) t[id] = v0.t[id]; });
   C2.st = { t, orden: [], cola, ext: (v0.ext || []).filter(e => cola.includes(e.id) || enSrv(e.id)), base: (R.parte || {}).sello || '', rv: 2 }; C2.conf = null; C2.err = '';
   try { lsSet(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} }
-function c2Programar(ms) { clearTimeout(C2.tA); C2.pend = true; C2.tA = setTimeout(c2Auto, ms == null ? 30000 : ms); }
+function c2Programar(ms) { clearTimeout(C2.tA); C2.pend = true; C2.tA = setTimeout(c2Auto, ms == null ? 15000 : ms); }
 async function c2Auto() {
   clearTimeout(C2.tA); if (!C2.pt || R.modo !== 'c2' || !C2.st || C2.conf) return;
   if (C2.enviando) return c2Programar(5000);
-  const P = C2.pt(); if (!P.editable || P.hAuto === C2.st.envH || (R.parte || {}).cerradoPor) { C2.pend = false; return; }   // cerrado: los cambios solo se mandan al volver a cerrar
+  const P = C2.pt(); if (!P.editable || P.hAuto === C2.st.envH) { C2.pend = false; return; }   // también con el parte cerrado: lo metido no se puede quedar solo en el aparato   // cerrado: los cambios solo se mandan al volver a cerrar
   C2.enviando = true;
   try { const r = await api('guardarParte', { fecha: R.esHoy ? '' : R.dia, camiones: P.completos, mantener: P.mantener, agua: P.agua, restos: P.restos, base: C2.st.base || '' });
     C2.st.base = r.sello || C2.st.base || ''; C2.conf = null;
@@ -1951,7 +1951,7 @@ function contadores2(v, u) {
   let PT; const pt = () => {
     const camiones = [], err = [], avisos = [], ags = st.orden.filter(esAg), completos = [], mantener = [], aMedias = [];
     st.orden.filter(id => !esAg(id)).forEach(id => { const x = todos.find(z => z.id === id), P = payload(x); if (P.err) err.push(`${x.conductor}: ${P.err}`); P.avisos.forEach(t => avisos.push(`${x.conductor}: ${t}`)); camiones.push(P.recep);
-      if (P.cuadra) completos.push(P.recep); else { mantener.push(x.id); aMedias.push(x.conductor); } });
+      if (!P.err) completos.push(P.recep); else { mantener.push(x.id); aMedias.push(x.conductor); } });   // aunque el total no cuadre con las filas: se manda (es un aviso, no un error)
     if (ags.length > 2) err.push('El programa solo admite dos aguas al día (AG1 y AG2): junta o saca alguna.');
     const agua = []; ags.slice(0, 2).forEach((id, k) => { Object.entries(AV[id].vals).forEach(([dep, l]) => { if (l > 0) agua.push({ cod: 'AG' + (k + 1), dep, l, desde: k ? AV[id].desde : '' }); }); });
     if (!camiones.length) err.push('No hay ningún camión en la hoja.');
@@ -1968,12 +1968,12 @@ function contadores2(v, u) {
     PT = { camiones, agua, restos, err, avisos, huella, completos, mantener, aMedias, hAuto, editable }; return PT; };
   C2.pt = pt;
   const estCorto = () => { const pp = R.parte || {}, al = PT.hAuto === st.envH;
-    if (pp.cerradoPor && !al) return `● cambios sin guardar · cerrado ${String(pp.horaCierre).slice(-5)}`;
+    if (pp.cerradoPor && !al) return `● enviando cambios… · cerrado ${String(pp.horaCierre).slice(-5)}` + (C2.err ? ' · ⚠ no se ha podido enviar' : '');
     return (st.envH ? `${al ? '✓' : '●'} enviado ${st.envHora || ''}` : 'sin enviar') + (C2.err && !al ? ' · ⚠ no se ha podido enviar' : '') + (pp.cerradoPor ? ` · cerrado ${String(pp.horaCierre).slice(-5)}` : ''); };
   const estParte = () => { const pp = R.parte || {}, al = PT.hAuto === st.envH;
     const env = st.envH ? `${al ? '<span class="c2ok">✓ Enviado</span>' : '<span class="c2mod">● Enviado</span>'} ${esc(st.envHora || '')} · ${st.envN || 0} ${st.envN === 1 ? 'camión' : 'camiones'} en el fichero` : '<span class="muted">Aún no enviado</span>';
     const pen = PT.aMedias.length ? ` · ${PT.aMedias.length} a medias (${esc(PT.aMedias.join(', '))})` : '';
-    const ya = !al && pp.cerradoPor ? ' · <b class="c2mod">Cambios sin guardar: no se envían hasta que pulses «Volver a cerrar el parte»</b>' : !al ? (C2.err ? ` · <b style="color:var(--bad)">no se ha podido enviar: ${esc(C2.err)}</b>` : ' · <span class="muted">se envía en unos segundos…</span>') : '';
+    const ya = false ? '' : !al ? (C2.err ? ` · <b style="color:var(--bad)">no se ha podido enviar: ${esc(C2.err)}</b>` : ' · <span class="muted">se envía en unos segundos…</span>') : '';
     const cer = pp.cerradoPor ? ` · <b>${st.ok === PT.huella ? 'Cerrado' : 'Cerrado (con cambios después)'}</b> por ${esc(pp.cerradoPor)} a las ${esc(String(pp.horaCierre).slice(-5))}` : '';
     return env + pen + ya + cer; };
   pt(); st.hUlt = PT.hAuto;
@@ -2011,7 +2011,7 @@ function contadores2(v, u) {
         : rst ? `<p style="margin:0"><b>Resto del día anterior: ${fmt(rst)} l</b></p>` : ''}
       <p class="small muted" style="margin:0">Lo que ha entrado ${R.esHoy === false ? 'ese día' : 'hoy'} según la hoja, en orden.</p>
       ${it.length ? `<div class="c2dl">${it.map(z => `<div class="c2di ${z.e ? bgEsp(z.e) : ''}"><span>${z.c}${z.q ? `<br><span class="small muted">${z.q}</span>` : ''}</span><b class="num">${fmt(z.l)}</b></div>`).join('')}</div>` : '<p class="muted" style="margin:0">Todavía no ha entrado nada.</p>'}</div>`; };
-  v.innerHTML = `${C2.conf ? `<div class="msg bad stack" style="gap:8px"><b>⚠ ${esc(C2.conf.por || 'Otro aparato')} ha enviado el parte${C2.conf.hora ? ' a las ' + esc(C2.conf.hora) : ''}, después de lo que tienes aquí.</b><span>Lo de aquí no se ha enviado, para no machacar lo suyo. Elige:</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2confHoja" style="width:auto;min-height:42px;padding:4px 16px">Coger lo de la hoja (lo último enviado)</button><button class="btn ghost" id="c2confMio" style="width:auto;min-height:42px;padding:4px 16px">Mandar lo de aquí (sustituye lo suyo)</button></div></div>` : ''}${ofi || cal ? `<div class="card stack" style="gap:8px">${diaNavHtml()}</div>` : R.esHoy === false ? `<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="c2hoy" style="width:auto;min-height:36px;padding:4px 14px">Ir a hoy</button>${editable ? '' : '<span class="small muted">Solo lectura: los días anteriores solo los cambian calidad u oficina.</span>'}</div>` : ''}<div class="card stack"><span class="lbl">Depósitos de leche · toca uno para ver qué ha entrado</span><div class="tally" id="c2deps">${depsHtml()}</div></div>${C2.depSel ? depDet(C2.depSel) : ''}
+  v.innerHTML = `${U.lsFallo ? '<div class="msg bad"><b>Este aparato no tiene sitio para guardar la hoja.</b> Lo que metes se manda al servidor a los pocos segundos: no recargues ni cierres hasta que arriba ponga «✓ enviado».</div>' : ''}${C2.conf ? `<div class="msg bad stack" style="gap:8px"><b>⚠ ${esc(C2.conf.por || 'Otro aparato')} ha enviado el parte${C2.conf.hora ? ' a las ' + esc(C2.conf.hora) : ''}, después de lo que tienes aquí.</b><span>Lo de aquí no se ha enviado, para no machacar lo suyo. Elige:</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2confHoja" style="width:auto;min-height:42px;padding:4px 16px">Coger lo de la hoja (lo último enviado)</button><button class="btn ghost" id="c2confMio" style="width:auto;min-height:42px;padding:4px 16px">Mandar lo de aquí (sustituye lo suyo)</button></div></div>` : ''}${ofi || cal ? `<div class="card stack" style="gap:8px">${diaNavHtml()}</div>` : R.esHoy === false ? `<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="c2hoy" style="width:auto;min-height:36px;padding:4px 14px">Ir a hoy</button>${editable ? '' : '<span class="small muted">Solo lectura: los días anteriores solo los cambian calidad u oficina.</span>'}</div>` : ''}<div class="card stack"><span class="lbl">Depósitos de leche · toca uno para ver qué ha entrado</span><div class="tally" id="c2deps">${depsHtml()}</div></div>${C2.depSel ? depDet(C2.depSel) : ''}
     ${hoja}
     ${enHoja.length ? `<button class="btn sec" id="c2agua" style="margin:2px 0 4px">+ Agua de arrastre${sinAgua ? ` (cierra ${sinAgua === 1 ? 'el último camión' : 'los ' + sinAgua + ' últimos camiones'})` : ''}</button>` : ''}
     ${enHoja.length && editable ? `<div class="card stack c2cierre"><button class="btn" id="c2cerrar">${(R.parte || {}).cerradoPor ? 'Volver a cerrar el parte' : 'Cerrar el parte del día'}</button>${(R.parte || {}).cerradoPor && PT.hAuto !== st.envH ? '<button class="btn ghost" id="c2desh">Deshacer mis cambios (dejarlo como estaba cerrado)</button>' : ''}
@@ -2132,7 +2132,7 @@ function contadores2(v, u) {
   // CERRAR EL PARTE: todo el día de una vez (camiones en el orden de la hoja y el agua) → hoja y fichero D del programa
   if ($('#c2cerrar')) $('#c2cerrar').onclick = async () => { const b = $('#c2cerrar'), m = $('#c2cMsg'), msg = (t, cls) => { m.hidden = false; m.className = 'msg ' + (cls || 'bad'); m.innerHTML = t; };
     if (PT.err.length) return msg(PT.err.map(esc).join('<br>'));
-    if (PT.avisos.length && b.dataset.ok !== PT.huella) { b.dataset.ok = PT.huella; return msg(PT.avisos.map(esc).join('<br>') + '<br><b>Revisa; si está bien, pulsa otra vez.</b>', 'warn'); }
+    if (PT.avisos.length && b.dataset.ok !== PT.huella) { b.dataset.ok = PT.huella; msg(PT.avisos.map(esc).join('<br>') + '<br><b>Revisa. Si está bien, pulsa el botón otra vez: todavía no se ha cerrado.</b>', 'warn'); b.textContent = 'Está bien: cerrar el parte'; return; }
     ocupado(b, 'Enviando…');
     clearTimeout(C2.tA);
     try { const r = await api('guardarParte', { fecha: R.esHoy ? '' : R.dia, camiones: PT.camiones, agua: PT.agua, restos: PT.restos, cerrar: true, base: st.base || '' });
@@ -2796,18 +2796,18 @@ function c2Problema() {
   if (U.view !== 'vRecep' || R.modo !== 'c2' || !C2.pt) return null;
   let P; try { P = C2.pt(); } catch (e) { return null; } if (!P.editable) return null;
   const pp = R.parte || {}, cambios = P.hAuto !== (C2.st || {}).envH, l = [];
-  if (pp.cerradoPor && cambios) l.push('Has cambiado el parte después de cerrarlo. No llega al programa hasta que pulses «Volver a cerrar el parte».');
+  if (cambios) l.push('Hay cambios que todavía no han llegado al servidor' + (C2.err ? ' (' + C2.err + ')' : '') + '. Si sales ahora, se pierden.');
   if (P.aMedias.length) l.push('A medias, no se envía: ' + P.aMedias.join(', ') + '.');
-  if (!pp.cerradoPor && cambios && C2.err) l.push('No se ha podido enviar: ' + C2.err);
-  return l.length ? { l, cerrado: !!(pp.cerradoPor && cambios) } : null;
+  return l.length ? { l, cerrado: cambios } : null;
 }
 async function c2Salir(go) {
+  try { if (C2.pend || (c2Problema() || {}).cerrado) await c2Auto(); } catch (e) {}   // primero se manda lo pendiente
   const pr = c2Problema();
-  if (!pr) { try { if (C2.pend && !(R.parte || {}).cerradoPor) await c2Auto(); } catch (e) {} return go(); }
+  if (!pr) return go();
   let box = $('#c2sal'); if (!box) { box = document.createElement('div'); box.id = 'c2sal'; document.body.appendChild(box); }
   box.innerHTML = `<div class="card stack"><b style="font-size:20px">⚠ El parte no está terminado</b>${pr.l.map(t => `<p style="margin:0">${esc(t)}</p>`).join('')}
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2salVer" style="width:auto;padding:6px 18px">Volver al parte</button><button class="btn ghost" id="c2salIr" style="width:auto;padding:6px 18px">Salir sin terminarlo</button></div></div>`;
-  $('#c2salVer').onclick = () => { box.remove(); const b = $('#c2cerrar'); if (b) b.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  $('#c2salVer').onclick = () => { box.remove(); };
   $('#c2salIr').onclick = () => { box.remove(); go(); };
 }
 window.addEventListener('beforeunload', e => { try { const pr = c2Problema(); if (pr && pr.cerrado) { e.preventDefault(); e.returnValue = ''; } } catch (x) {} });

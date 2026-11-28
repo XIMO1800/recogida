@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#862133">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recogida">
-<link rel="manifest" href="manifest.json?v=195">
+<link rel="manifest" href="manifest.json?v=196">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Recogida de Leche · El Hidalgo</title>
@@ -240,6 +240,7 @@ pre{font-family:var(--mono);font-size:12px;background:var(--surface2);border:1px
 
 #toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;font-weight:600;max-width:calc(100% - 32px);opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 #toast.on{opacity:1}
+#c2sal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}#c2sal .card{max-width:560px;width:100%;margin:0}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
 body{margin:0}
@@ -390,7 +391,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v195 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v196 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -562,7 +563,7 @@ function show(v, title, sub) {
   if ($('#barBorrar')) { $('#barBorrar').hidden = true; $('#barBorrar').onclick = null; }
   // En el móvil, recepción / calidad / oficina: botón para salir y que entre otra persona con su PIN (en el ordenador está en el menú)
   { const hs = $('#hSalir'), d = S.datos || {}; if (hs) { hs.hidden = !(d.recepcion || d.calidad || d.oficina) || esEsc() || v === 'vPin';
-    hs.onclick = async () => { if (!confirm2(hs)) return; try { if (typeof C2 !== 'undefined' && C2.pend) await c2Auto(); } catch (e) {} salir(); }; } }
+    hs.onclick = () => { if (!confirm2(hs)) return; c2Salir(salir); }; } }
   U.ocupado = false; U.view = v; $('#barTitle').textContent = title; $('#barSub').textContent = sub || ''; $('#barEnv').hidden = true;
   $('#back').hidden = ['vPin', 'vDeca', 'vRutas', 'vOfi'].includes(v) || (v === 'vLista') || (v === 'vRecep' && !(S.datos && S.datos.oficina));
   $('#decaBtn').hidden = !(S.viaje && ['vLista', 'vFicha', 'vFin', 'vTras'].includes(v) || (v === 'vCamion' && U.camMode === 'trasvase'));
@@ -580,7 +581,7 @@ $('#back').onclick = () => {
   if (U.view === 'vHisto3') { R.modo = CONTADORES_1 ? '' : 'c2'; return recepcion(); }
   if (U.view === 'vRecepC') { if (!salirSinGuardar()) return; R.ed = null; return recepcion(true); }
   if (U.view === 'vAgua' || U.view === 'vDep') return recepcion(true);
-  if (U.view === 'vRecep' && D().oficina) return oficina(true);
+  if (U.view === 'vRecep' && D().oficina) return c2Salir(() => oficina(true));
   if (U.view === 'vHist') { if (U.histI != null) { U.histI = null; return histRender(); } return rutas(); }
 };
 function ocupado(btn, txt) { U.ocupado = true; btn.disabled = true; btn.dataset.t = btn.textContent; btn.textContent = txt; }
@@ -1296,9 +1297,9 @@ function marcoEsc() {
   { const h = $('.top'); if (h && h.offsetHeight) $('#side').style.setProperty('--hdrH', h.offsetHeight + 'px'); }
   const ir = { rec: () => oficina(), histo: () => historico(), recep: () => { R.modo = ''; R.ed = null; recepcion(); }, c2: () => { R.modo = 'c2'; R.ed = null; R.fecha = ''; C2.solo = null; recepcion(); },
     recep2: () => { R.modo = 'esp'; R.ed = null; recepcion(); }, histo2: () => historico2(true), histo3: () => historico3(true), ext: () => { U.extCam = null; U.extAlb = null; externosVista(true); }, agua: async () => { if (!R.viajes) await recepcion(); U.ag = null; recepAgua(); } };
-  $('#side').querySelectorAll('[data-nav]').forEach(b => b.onclick = () => { if (!salirSinGuardar()) return; cerrarDrawer(); ir[b.dataset.nav](); });
+  $('#side').querySelectorAll('[data-nav]').forEach(b => b.onclick = () => { if (!salirSinGuardar()) return; c2Salir(() => { cerrarDrawer(); ir[b.dataset.nav](); }); });
   $('#sideAct').onclick = () => { if (!salirSinGuardar()) return; cerrarDrawer(); if (/^vOfi/.test(U.view)) return oficina(); if (U.view === 'vHisto') return historico(true); if (U.view === 'vHisto2') return historico2(true); if (U.view === 'vHisto3') return historico3(true); if (U.view === 'vAgua') return ir.agua(); recepcion(); };
-  $('#sideSalir').onclick = salir;
+  $('#sideSalir').onclick = () => c2Salir(salir);
   if (['vOfi', 'vRecep', 'vAgua', 'vHisto', 'vHisto2', 'vHisto3'].includes(v)) $('#back').hidden = true;
 }
 function abrirDrawer() { $('#veil').hidden = false; $('#drawer').hidden = false; $('#drawer').scrollTop = 0; }
@@ -2790,6 +2791,26 @@ function conBorrador(x) {   // al abrir un camión: si hay algo a medias, se rec
   const mm = $('#reMod'); if (mm && mm.hidden && edGuardado(R.ed)) { mm.hidden = false; mm.className = 'msg warn'; mm.style.margin = '0'; mm.textContent = '● Has cambiado algo en este registro ya guardado. No se guarda hasta que pulses Guardar; si sales sin guardar, se queda como estaba.'; }
 }, true));
 /** Salir de un registro guardado con cambios sin guardar: el primer toque avisa, el segundo sale y los descarta. */
+/* Salir de Contadores con el parte sin terminar (cambiado después de cerrarlo, o un camión a medias): se avisa antes */
+function c2Problema() {
+  if (U.view !== 'vRecep' || R.modo !== 'c2' || !C2.pt) return null;
+  let P; try { P = C2.pt(); } catch (e) { return null; } if (!P.editable) return null;
+  const pp = R.parte || {}, cambios = P.hAuto !== (C2.st || {}).envH, l = [];
+  if (pp.cerradoPor && cambios) l.push('Has cambiado el parte después de cerrarlo. No llega al programa hasta que pulses «Volver a cerrar el parte».');
+  if (P.aMedias.length) l.push('A medias, no se envía: ' + P.aMedias.join(', ') + '.');
+  if (!pp.cerradoPor && cambios && C2.err) l.push('No se ha podido enviar: ' + C2.err);
+  return l.length ? { l, cerrado: !!(pp.cerradoPor && cambios) } : null;
+}
+async function c2Salir(go) {
+  const pr = c2Problema();
+  if (!pr) { try { if (C2.pend && !(R.parte || {}).cerradoPor) await c2Auto(); } catch (e) {} return go(); }
+  let box = $('#c2sal'); if (!box) { box = document.createElement('div'); box.id = 'c2sal'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="card stack"><b style="font-size:20px">⚠ El parte no está terminado</b>${pr.l.map(t => `<p style="margin:0">${esc(t)}</p>`).join('')}
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2salVer" style="width:auto;padding:6px 18px">Volver al parte</button><button class="btn ghost" id="c2salIr" style="width:auto;padding:6px 18px">Salir sin terminarlo</button></div></div>`;
+  $('#c2salVer').onclick = () => { box.remove(); const b = $('#c2cerrar'); if (b) b.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  $('#c2salIr').onclick = () => { box.remove(); go(); };
+}
+window.addEventListener('beforeunload', e => { try { const pr = c2Problema(); if (pr && pr.cerrado) { e.preventDefault(); e.returnValue = ''; } } catch (x) {} });
 function salirSinGuardar() {
   const E = R.ed; if (U.view !== 'vRecepC' || !E || !E.tocado || !edGuardado(E)) return true;
   if (U.avisoSalir && Date.now() - U.avisoSalir < 5000) { U.avisoSalir = 0; toast('Cambios descartados: queda lo guardado'); return true; }

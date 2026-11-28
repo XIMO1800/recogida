@@ -390,7 +390,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v192 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v193 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -617,7 +617,8 @@ function pinView(msg) {
       if (S.viaje) (S.viaje.empezado ? lista : deca)(); else rutas();
       flush();
     }
-    catch (e) { S.pin = null; libre(b); pinView(esRed(e) ? 'Sin cobertura. Para entrar hace falta conexión.' : e.message); }
+    catch (e) { S.pin = null; libre(b); const auto = window._pinTQauto; window._pinTQauto = false;
+      pinView(esRed(e) ? 'Sin cobertura. Para entrar hace falta conexión.' : auto ? 'Tu PIN de TraceQueso no vale en recogida. Escribe el de recogida (o pide en la oficina que sea el mismo).' : e.message); }
   };
   $('#entrar').onclick = go; $('#pin').onkeydown = e => { if (e.key === 'Enter') go(); };
   show('vPin', 'Recogida de leche', 'Quesos El Hidalgo');
@@ -3130,13 +3131,28 @@ document.addEventListener('click', async e => { const b = e.target.closest && e.
   if (!confirm2(b)) return; ocupado(b, 'Rehaciendo…');
   try { const r = await api('rehacerFichero', { viajeId: b.dataset.rehacer }); libre(b); toast('Fichero ' + r.fichero + ' rehecho: el puente lo vuelve a dejar en el servidor'); }
   catch (x) { libre(b); toast(esRed(x) ? 'Sin conexión: no se ha rehecho.' : x.message); } });
+/* (v193) ENTRADA DESDE TRACEQUESO OFICINA (Joaquín, 28/11): abierta desde la oficina
+   (?desde=oficina), se prueba el PIN con el que se entró en TraceQueso, que está en este
+   mismo navegador (tq_sesion, misma dirección ximo1800.github.io). Lo comprueba el servidor
+   de recogida como si se hubiera tecleado: si no vale, sale la pantalla de PIN de siempre. */
+function _pinTQ() {
+  try {
+    if (!/[?&]desde=oficina/.test(location.search)) return false;
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    const s = JSON.parse(localStorage.getItem('tq_sesion') || 'null');
+    if (!s || !s.u || !s.u.pin || !s.ts || Date.now() - s.ts > 14 * 3600 * 1000) return false;
+    pinView(); const i = $('#pin'), b = $('#entrar'); if (!i || !b) return false;
+    i.value = String(s.u.pin); window._pinTQauto = true; b.click(); return true;
+  } catch (e) { return false; }
+}
 /* ═══════════ ARRANQUE ═══════════ */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 { const v = $('#ver'); if (v) { v.textContent = VERSION.split(' ')[0]; v.title = VERSION; } }
-if (!S.pin || !S.datos) pinView();
+if (!S.pin || !S.datos) { if (!_pinTQ()) pinView(); }
 // Recepción, calidad y oficina: cada vez que se abre la app se pide el PIN (la tablet de recepción la usan varias personas).
 // Lo que estaba a medias en Contadores se queda en el aparato y se envía a nombre de quien entre.
-else if (S.datos.recepcion || S.datos.calidad || S.datos.oficina) salir();
+// (v193) Desde TraceQueso Oficina se prueba antes el PIN de TraceQueso.
+else if (S.datos.recepcion || S.datos.calidad || S.datos.oficina) { salir(); _pinTQ(); }
 else if (S.viaje) (S.viaje.empezado ? lista : deca)();
 else rutas();
 flush();

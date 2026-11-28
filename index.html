@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#862133">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recogida">
-<link rel="manifest" href="manifest.json?v=191">
+<link rel="manifest" href="manifest.json?v=192">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Recogida de Leche · El Hidalgo</title>
@@ -390,7 +390,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v191 · 27/11/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v192 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -656,7 +656,7 @@ function rutas() {
       <div class="unit"><input class="big" id="estL" inputmode="numeric" autocomplete="off" placeholder="0" value="${S.estManual || estSel() || ''}" style="font-size:34px"><span>L</span></div>
       <span class="small muted">Sale calculado con la última recogida de cada ganadero. Corrígelo si hoy llevas más o menos.</span></div>
     ${n ? '' : `<div class="msg bad">No hay ganaderos cargados en ${S.sel.length > 1 ? 'estas rutas' : 'esta ruta'}. Avisa a la oficina.</div>`}
-    ${viajesHoy(S.sel).length ? `<div class="msg warn"><b>Hoy ya hay ${viajesHoy(S.sel).length > 1 ? 'viajes' : 'un viaje'} de ${S.sel.length > 1 ? 'estas rutas' : 'esta ruta'}:</b><br>${viajesHoy(S.sel).map(v => esc(txtViaje(v))).join('<br>')}<br>Inicia otro solo si de verdad vuelves a salir.</div>` : ''}
+    ${viajesHoy(S.sel).length ? `<div class="msg warn"><b>Hoy ya hay ${viajesHoy(S.sel).length > 1 ? 'viajes' : 'un viaje'} de ${S.sel.length > 1 ? 'estas rutas' : 'esta ruta'}:</b><br>${viajesHoy(S.sel).map(v => esc(txtViaje(v))).join('<br>')}<br>Inicia otro solo si de verdad vuelves a salir.</div>${viajesHoy(S.sel).filter(v => /CURSO/.test(v.estado) && v.conductor === c.id).map(v => `<button class="btn" data-retomar="${esc(v.id)}">Seguir con este viaje (${esc(v.ini)})</button>`).join('')}` : ''}
     <div id="iniMsg" hidden></div>
     <button class="btn" id="ini" ${n ? '' : 'disabled'}>${viajesHoy(S.sel).length ? 'Iniciar otro viaje' : 'Iniciar viaje'}</button>
   </div>
@@ -686,6 +686,7 @@ function rutas() {
     S = Object.assign({}, S0, { cola: { recs: {}, cierres: [] }, dev: S.dev }); U.errServ = null; persistir(); pinView();
   };
   show('vRutas', 'Viaje de hoy', c.nombre + (keys.length ? ' · rutas ' + keys.map(x => +x).join(', ') : ''));
+  v.querySelectorAll('[data-retomar]').forEach(b => b.onclick = () => retomar(b.dataset.retomar, b));
 }
 
 /* 1b. Elegir camión o darlo de alta */
@@ -745,6 +746,28 @@ function adoptarCamion(resp, localId) {
   if (resp.camion && !CAM(resp.camion.id)) D().camiones.push(resp.camion);
   if (resp.camion) { S.nuevosCam = S.nuevosCam.filter(k => k.id !== localId); return resp.camion.id; }
   return localId;
+}
+
+/* Seguir con un viaje en curso de hoy que se perdió del móvil: mismo DeCA y lo ya recogido */
+async function retomar(id, b) {
+  if (U.ocupado) return; ocupado(b, 'Recuperando el viaje…');
+  try {
+    const r = await api('retomarViaje', { id }), cf = CFG();
+    if (r.viaje.camionId && CAM(r.viaje.camionId)) S.cam = r.viaje.camionId;
+    S.sel = r.rutas.slice(); S.pref = r.pref ? String(r.pref).padStart(2, '0') : S.pref;
+    const seen = new Set(), list = [];
+    S.sel.forEach(rt => ganRuta(rt).forEach(g => { if (seen.has(kg(g))) return; seen.add(kg(g)); list.push({ cod: g.cod, esp: g.esp, k: kg(g), ruta: rt, ord: g.ord }); }));
+    const rec = {};
+    r.recs.forEach(z => { const k = z.cod + '|' + z.esp;
+      if (!seen.has(k)) { seen.add(k); list.push({ cod: z.cod, esp: z.esp, k, ruta: z.ruta, ord: z.ord }); }
+      const arr = z.d2 && z.l2 ? (z.d3 || z.l2 <= cf.arrastreAviso ? { l: z.l2, dest: z.d2, tipo: z.l2 <= cf.arrastreAviso ? 'arrastre' : 'reparto' } : null) : null;
+      const rep = z.d3 && z.l3 ? { l: z.l3, dest: z.d3 } : (z.d2 && z.l2 && !arr ? { l: z.l2, dest: z.d2 } : null);
+      rec[k] = { recId: z.recId, viajeId: z.viajeId, fecha: z.fecha, hora: z.hora, ruta: z.ruta, ord: z.ord, cod: z.cod, esp: z.esp, sin: z.sin, litros: z.litros, temp: z.temp,
+        muestra: z.muestra, dest: z.dest, letra: z.dest && comp(z.dest) ? comp(z.dest).l : '', arr, rep, inc: z.inc, mezcla: z.mezcla, lat: z.lat, lon: z.lon }; });
+    S.viaje = Object.assign({}, r.viaje, { rutas: S.sel.slice(), prefijo: pref(), est: r.est, empezado: true });
+    S.cadena = [r.viaje.id]; S.decas = []; S.list = list; S.rec = rec; S.lastI = null; S.estManual = '';
+    persistir(); U.vistaPrev = null; toast('Viaje recuperado: ' + Object.keys(rec).length + ' ganaderos ya apuntados'); lista();
+  } catch (e) { libre(b); toast(esRed(e) ? 'Sin cobertura: hace falta conexión para recuperar el viaje.' : e.message); }
 }
 
 /* 2. Iniciar viaje: genera el DeCA en el servidor */

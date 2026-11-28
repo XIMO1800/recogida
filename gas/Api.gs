@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 23;
+const API_VERSION = 24;
 
 function doPost(e) {
   try {
@@ -28,7 +28,7 @@ function doPost(e) {
         anularRecepcion: anularRecepcion, rehacerFichero: rehacerFichero, guardarExterno: guardarExterno, borrarExterno: borrarExterno, guardarCamionExt: guardarCamionExt, borrarCamionExt: borrarCamionExt, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta, guardarMezcla: guardarMezcla },
       CALIDAD: { login: loginCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
       RECEPCION: { login: loginRecepcion, firmar: firmar, guardarParte: guardarParte, recepViajes: recepViajes, firmasDia: firmasDia, historicoContadores: historicoContadores, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad },
-      CONDUCTOR: { login: login, iniciarViaje: iniciarViaje, guardar: guardar, trasvase: trasvase, cerrarViaje: cerrarViaje, historial: historial, anularViaje: anularViaje }
+      CONDUCTOR: { login: login, iniciarViaje: iniciarViaje, guardar: guardar, trasvase: trasvase, cerrarViaje: cerrarViaje, historial: historial, anularViaje: anularViaje, retomarViaje: retomarViaje }
     };
     const acciones = {};
     roles.slice().reverse().forEach(function (r) { Object.keys(POR_ROL[r]).forEach(function (k) { acciones[k] = POR_ROL[r][k]; }); });   // el primero (principal) gana
@@ -210,6 +210,23 @@ function iniciarViaje(req, c) {
     anadir_('VIAJES', fila);
     return { ok: true, viaje: viajeResp_(fila), camion: cam, hoy: h };
   } finally { lock.releaseLock(); }
+}
+
+/** El conductor perdió el viaje del móvil (se salió, borró datos, otro móvil…): devuelve su viaje EN CURSO de hoy
+ *  con lo ya recogido, para seguir con el mismo DeCA. */
+function retomarViaje(req, c) {
+  const v = buscar_('VIAJES', 'VIAJE_ID', req.id);
+  if (!v || String(v.CONDUCTOR_ID) !== String(c.CONDUCTOR_ID)) throw new Error('Ese viaje no es tuyo.');
+  if (String(v.ESTADO).indexOf('CURSO') < 0) throw new Error('Ese viaje ya no está en curso (' + v.ESTADO + ').');
+  const n = function (x) { return x === '' || x == null ? 0 : numES_(x); };
+  const recs = tabla_('RECOGIDAS').filas.filter(function (r) { return r.VIAJE_ID === v.VIAJE_ID; }).map(function (r) {
+    const sin = String(r.NO_RECOGIDO).toUpperCase() === 'SI', d2 = String(r.DESTINO_2 || '').trim(), d3 = String(r.DESTINO_3 || '').trim();
+    return { recId: String(r.REC_ID), viajeId: v.VIAJE_ID, fecha: String(r.FECHA), hora: String(r.HORA), ruta: String(r.RUTA), ord: Number(r.ORDEN) || 0,
+      cod: String(r.CODIGO).trim(), esp: especie_(r.ESPECIE), sin: sin, litros: sin ? 0 : n(r.LITROS), temp: sin ? null : (r.TEMPERATURA === '' ? null : n(r.TEMPERATURA)),
+      muestra: String(r.MUESTRA || ''), dest: String(r.DESTINO || '').trim(), d2: d2, l2: n(r.LITROS_DESTINO_2), d3: d3, l3: n(r.LITROS_DESTINO_3),
+      inc: /^SI/.test(String(r.INCIDENCIA_TEMP)), mezcla: /MEZCLA/.test(String(r.INCIDENCIA_TEMP)), lat: r.LATITUD || '', lon: r.LONGITUD || '' };
+  });
+  return { ok: true, viaje: viajeResp_(v), rutas: split_(v.RUTAS).map(pad2_), pref: String(+pad2_(v.PREFIJO_DESTINO) || ''), est: Number(v.LITROS_ESTIMADOS) || 0, recs: recs };
 }
 
 /** Guarda o actualiza recogidas (por REC_ID). Actualiza últimos litros y destino habitual del ganadero. */

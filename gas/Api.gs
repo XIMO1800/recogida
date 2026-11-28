@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 24;
+const API_VERSION = 25;
 
 function doPost(e) {
   try {
@@ -24,7 +24,7 @@ function doPost(e) {
     const roles = roles_(cond);
     // Cada rol tiene sus acciones; quien tiene varios roles (p. ej. OFICINA y CALIDAD) tiene la suma. El login es el del rol principal.
     const POR_ROL = {
-      OFICINA: { login: loginOficina, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
+      OFICINA: { login: loginOficina, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
         anularRecepcion: anularRecepcion, rehacerFichero: rehacerFichero, guardarExterno: guardarExterno, borrarExterno: borrarExterno, guardarCamionExt: guardarCamionExt, borrarCamionExt: borrarCamionExt, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta, guardarMezcla: guardarMezcla },
       CALIDAD: { login: loginCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
       RECEPCION: { login: loginRecepcion, firmar: firmar, guardarParte: guardarParte, recepViajes: recepViajes, firmasDia: firmasDia, historicoContadores: historicoContadores, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad },
@@ -1802,10 +1802,26 @@ function aviso_(m) { try { SpreadsheetApp.getUi().alert(m); } catch (e) { Logger
  *  Los compartimentos físicos son los mismos con otro nombre: 4V = 3V (1º), 4v = 3C (2º), 4O = 3D (3º). */
 function unirFelipe0310() { return unirViajes('VMURX4QZJ-FELIPE', 'VMUS1LSXQ-FELIPE', { '4V': '3V', '4v': '3C', '4O': '3D' }); }
 
+/** Oficina: el conductor partió en dos un mismo viaje (se le perdió del móvil y empezó otro). Se juntan los dos en uno:
+ *  queda el que está cerrado (o el último si los dos siguen en curso) y el otro pasa dentro con sus recogidas. */
+function juntarViajes(req, c) {
+  const v1 = buscar_('VIAJES', 'VIAJE_ID', req.a), v2 = buscar_('VIAJES', 'VIAJE_ID', req.b);
+  if (!v1 || !v2 || v1.VIAJE_ID === v2.VIAJE_ID) throw new Error('No encuentro los dos viajes.');
+  if (v1.CONDUCTOR_ID !== v2.CONDUCTOR_ID) throw new Error('Son de conductores distintos.');
+  const cer = function (v) { return /^CERRADO/.test(String(v.ESTADO).trim()); }, hm = function (v) { return String(v.HORA_INICIO || '').padStart(5, '0'); };
+  let A = v1, B = v2;   // A entra dentro de B
+  if (cer(v1) && !cer(v2)) { A = v2; B = v1; } else if (cer(v1) === cer(v2) && hm(v1) > hm(v2)) { A = v2; B = v1; }
+  const pa = String(+pad2_(A.PREFIJO_DESTINO) || ''), pb = String(+pad2_(B.PREFIJO_DESTINO) || ''), mapa = {};
+  tabla_('RECOGIDAS').filas.forEach(function (r) { if (r.VIAJE_ID !== A.VIAJE_ID) return;
+    ['DESTINO', 'DESTINO_2', 'DESTINO_3'].forEach(function (k) { const d = String(r[k] || '').trim(); if (!d) return;
+      if (pa === pb) mapa[d] = d; else if (d.indexOf(pa) === 0) mapa[d] = pb + d.slice(pa.length); }); });
+  return unirViajes(A.VIAJE_ID, B.VIAJE_ID, mapa, String(c.NOMBRE || 'OFICINA'));
+}
+
 /** Une el viaje A dentro del B (mismo camión, mismo día): las recogidas de A pasan a B con los destinos traducidos por
  *  «mapa», B queda con las dos rutas y su fichero R se rehace con todo; A queda ANULADO · UNIDO A B y su fichero R se
  *  manda a la papelera de Drive. Todo queda apuntado en CAMBIOS. No se puede si alguno ya tiene la recepción guardada. */
-function unirViajes(idA, idB, mapa) {
+function unirViajes(idA, idB, mapa, usuario) {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const vA = buscar_('VIAJES', 'VIAJE_ID', idA), vB = buscar_('VIAJES', 'VIAJE_ID', idB);
@@ -1821,7 +1837,7 @@ function unirViajes(idA, idB, mapa) {
       ['DESTINO', 'DESTINO_2', 'DESTINO_3'].forEach(function (c) { const d = String(r[c] || '').trim(); if (d && !mapa.hasOwnProperty(d)) throw new Error('Destino sin traducir: ' + d + ' (' + r.CODIGO + ')'); });
       if (idsB[String(r.REC_ID).replace(idA, idB)]) throw new Error('El ganadero ' + r.CODIGO + ' ' + r.ESPECIE + ' ya está en el viaje ' + idB);
     });
-    const cuando = ahora_('dd/MM/yyyy HH:mm'), quien = 'Arreglo ' + cuando;
+    const cuando = ahora_('dd/MM/yyyy HH:mm'), quien = usuario || ('Arreglo ' + cuando);
     const shK = hoja_('CAMBIOS', ['FECHA_HORA', 'USUARIO', 'VIAJE_ID', 'DECA_NUM', 'FECHA_VIAJE', 'REC_ID', 'CODIGO', 'CAMPO', 'ANTES', 'DESPUES', 'MOTIVO']);
     const log = [], motivo = 'Viajes ' + vA.RUTAS + ' y ' + vB.RUTAS + ' hechos por separado: unidos en uno';
     deA.forEach(function (r) {
@@ -1833,7 +1849,7 @@ function unirViajes(idA, idB, mapa) {
     const rutas = split_(vA.RUTAS).concat(split_(vB.RUTAS)).map(pad2_).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort().join(',');
     const total = tabla_('RECOGIDAS').filas.filter(function (r) { return r.VIAJE_ID === idB && r.NO_RECOGIDO !== 'SI'; }).reduce(function (a, r) { return a + numES_(r.LITROS); }, 0);
     const cfg = cfg_();
-    const nombre = exportar_([idB], /^R\w{7}\.TXT$/i.test(String(vB.EXPORTADO)) ? String(vB.EXPORTADO) : null);
+    const nombre = /^CERRADO/.test(String(vB.ESTADO).trim()) ? exportar_([idB], /^R\w{7}\.TXT$/i.test(String(vB.EXPORTADO)) ? String(vB.EXPORTADO) : null) : String(vB.EXPORTADO || 'NO');   // aún en curso: el fichero sale al cerrarlo
     actualizar_('VIAJES', vB._fila, { RUTAS: rutas, HORA_INICIO: vA.HORA_INICIO, LITROS_REALES: total, PESO_REAL_KG: Math.round(total * (Number(cfg.FACTOR_KG_POR_LITRO) || 1.03)), EXPORTADO: nombre });
     actualizar_('VIAJES', vA._fila, { ESTADO: 'ANULADO · UNIDO A ' + idB, LITROS_REALES: 0, PESO_REAL_KG: 0, EXPORTADO: 'UNIDO A ' + nombre + ' (antes ' + vA.EXPORTADO + ')' });
     log.push([cuando, quien, idA, vA.DECA_NUM, vA.FECHA, '', '', 'VIAJE', vA.ESTADO + ' · ' + vA.EXPORTADO, 'UNIDO A ' + idB + ' · ' + nombre, motivo]);

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#862133">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recogida">
-<link rel="manifest" href="manifest.json?v=194">
+<link rel="manifest" href="manifest.json?v=195">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Recogida de Leche · El Hidalgo</title>
@@ -390,7 +390,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v194 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v195 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -1886,7 +1886,7 @@ function contadores2(v, u) {
   };
   const depBtns = (x, id, campo, val, quita) => `<div class="c2deps">${silos.map(s => `<button class="${String(val) === String(s) ? 'on' : ''}" ${s === quita ? 'disabled' : ''} data-c2dep="${esc(x.id)}|${esc(id)}|${campo}|${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
   const litInp = (x, id, campo, val) => `<div class="unit c2l"><input inputmode="numeric" enterkeyhint="done" data-c2l="${esc(x.id)}|${esc(id)}|${campo}" value="${esc(val || '')}" placeholder="0"><span>L</span></div>`;
-  const bloque = (x, n) => {
+  const bloque = (x, n, pos) => {
     const t = T(x), fs = filas(x).map(f => Object.assign(f, { r: t.f[f.id] = t.f[f.id] || {} }));
     const nMax = Math.min(4, Math.max(x.nCompCam || 0, ...(x.comps || []).map(k => k.n || 0)) || (x.comps || []).length || 4);
     const hechas = fs.filter(f => f.r.ord).sort((a, c) => a.r.ord - c.r.ord), faltan = fs.filter(f => !f.r.ord);
@@ -1908,6 +1908,7 @@ function contadores2(v, u) {
     return `<div class="card stack c2b" data-c2b="${esc(x.id)}"><div class="c2h"><span class="c2n">${n}</span><span class="c2nm"><b>${esc(x.conductor)}</b>${x.otra ? '' : ` <span class="muted">· ruta ${String(x.rutas).split(',').map(z => +z).join(' y ')}</span>`}</span>
         <div class="c2ht"><span class="tiny">Total contador</span><div class="unit"><input inputmode="numeric" enterkeyhint="done" data-c2tot="${esc(x.id)}" value="${esc(t.total || '')}" placeholder="0"><span>L</span></div>
           <span class="tiny c2cuad" data-c2suma="${esc(x.id)}">${c2Cuad(t.total, suma)}</span></div>
+        ${editable && st.orden.length > 1 ? `<span class="c2mv"><button data-c2cmv="${esc(x.id)}|-1" ${pos === 0 ? 'disabled' : ''} title="Subir: descargó antes">▲</button><button data-c2cmv="${esc(x.id)}|1" ${pos === st.orden.length - 1 ? 'disabled' : ''} title="Bajar: descargó después">▼</button></span>` : ''}
         <button class="lnk" data-c2fuera="${esc(x.id)}" style="width:auto;flex:0 0 auto;padding:4px 10px">✕ sacar</button></div>
 
       ${faltan.length || (x.ext && fs.length < 4 && editable) ? `<div class="c2pend"><span class="tiny">${faltan.length ? (hechas.length ? 'Siguiente que descargas' : 'Toca en el orden en que descargas') : 'Compartimentos'}</span><div class="row" style="gap:6px;flex-wrap:wrap">${faltan.map(f => `<button class="c2chip ${bgEsp(f.esp)}" data-c2ord="${esc(x.id)}|${esc(f.id)}"><b>${esc(ESPS[f.esp] || f.esp)}</b> ${tqc(f.id)}</button>`).join('')}${x.ext && fs.length < 4 && editable ? `<button class="c2chip" data-c2mascomp="${esc(x.id)}" title="Otro compartimento de este camión">+ compartimento</button>` : ''}</div></div>` : ''}
@@ -1942,7 +1943,7 @@ function contadores2(v, u) {
 </div></div>`; };
   let nC = 0, nA = 0, ses = [];
   const bloques = st.orden.map((id, pos) => { if (esAg(id)) { const b = bloqueAg(id, ++nA, ses, pos); ses = []; return [id, b]; }
-    const x = todos.find(z => z.id === id); ses.push(x); return [id, bloque(x, ++nC)]; }), hoja = bloques.map(z => z[1]).join('');
+    const x = todos.find(z => z.id === id); ses.push(x); return [id, bloque(x, ++nC, pos)]; }), hoja = bloques.map(z => z[1]).join('');
   if (C2.solo && !bloques.some(z => z[0] === C2.solo)) C2.solo = null;   // desde el histórico: solo ese camión
   const sinAgua = ses.length;
   // EL PARTE: lo que se envía al cerrarlo y si ya está enviado tal cual
@@ -2107,6 +2108,18 @@ function contadores2(v, u) {
   v.querySelectorAll('[data-c2agq]').forEach(b => b.onclick = () => { if (!confirm2(b)) return; const id = b.dataset.c2agq; delete st.ag[id]; st.orden = st.orden.filter(z => z !== id); pinta(); });
   v.querySelectorAll('[data-c2agmv]').forEach(b => b.onclick = () => { const [id, d] = b.dataset.c2agmv.split('|'), i = st.orden.indexOf(id), j = i + (+d);
     if (j < 0 || j >= st.orden.length) return; [st.orden[i], st.orden[j]] = [st.orden[j], st.orden[i]]; pinta(); });
+  // Cambiar un camión de sitio (se metió más tarde de lo que descargó): el orden del parte y del fichero sale de la hora,
+  // así que las horas de los camiones se reparten de menor a mayor en el nuevo orden
+  v.querySelectorAll('[data-c2cmv]').forEach(b => b.onclick = () => { const [id, d] = b.dataset.c2cmv.split('|'), i = st.orden.indexOf(id), j = i + (+d);
+    if (i < 0 || j < 0 || j >= st.orden.length) return; [st.orden[i], st.orden[j]] = [st.orden[j], st.orden[i]];
+    // solo cambia la hora del que se mueve: un minuto antes del camión que adelanta (o después del que deja atrás)
+    const cams = st.orden.filter(z => !esAg(z)), k = cams.indexOf(id), mn = h => { const m = /^(\d{1,2}):(\d{2})/.exec(String(h || '')); return m ? +m[1] * 60 + +m[2] : null; },
+      hm = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0'), ant = k > 0 ? mn((st.t[cams[k - 1]] || {}).hora) : null, sig = k < cams.length - 1 ? mn((st.t[cams[k + 1]] || {}).hora) : null;
+    let n = mn((st.t[id] || {}).hora);
+    if (sig != null && (n == null || n >= sig)) n = Math.max(ant == null ? 0 : ant, sig - 1);
+    if (ant != null && (n == null || n < ant)) n = sig == null ? ant + 1 : Math.min(ant + 1, sig);
+    if (n != null && st.t[id]) st.t[id].hora = hm(Math.max(0, Math.min(1439, n)));
+    pinta(); setTimeout(() => { const el = v.querySelector(`[data-c2b="${id}"]`); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60); });
   v.querySelectorAll('[data-c2agr]').forEach(b => b.onclick = () => { const a = st.ag[b.dataset.c2agr]; a.manual = false; a.l = {}; pinta(); });
   v.querySelectorAll('[data-c2ag]').forEach(inp => { const [id, dp] = inp.dataset.c2ag.split('|'), a = st.ag[id];
     inp.oninput = () => { if (!a.manual) { silos.forEach(z => { a.l[z] = PA[id][z] ? String(PA[id][z]) : ''; }); a.manual = true; }

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#862133">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recogida">
-<link rel="manifest" href="manifest.json?v=197">
+<link rel="manifest" href="manifest.json?v=198">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Recogida de Leche · El Hidalgo</title>
@@ -391,7 +391,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v197 · 28/11/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v198 · 15/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -2203,9 +2203,11 @@ function recepcion3(v, u) {
   const espOk = e => R.deps.some(d => String(d.id) === DEP[e]);
   const vacia = c => Object.assign(c, { esp: '', ord: 0, contador: '', temp: '', ph: '', dornic: '', visual: '', reps: [] });
   // El registro de cada camión: el borrador común (si está a medias), lo guardado o uno nuevo
+  // la cartilla (o el albarán del camión externo) se coge de nuevo cada vez: si la oficina lo mete después, ya sale al tocar la leche
+  const fresca = E => { const z = edNuevo2(E.x); E.cartTap = z.cartTap; E.ya = z.ya; E.cart = z.cart; E.viajeRef = z.viajeRef; return E; };
   const edDe = x => {
-    if (!x.cal) { const b = borrTodos()[borrClave(x, true)]; if (b && b.ed) return Object.assign(b.ed, { x: Object.assign({}, b.ed.x, x), tocado: true }); }
-    if (x.cal && R3.eds[x.id]) return R3.eds[x.id];
+    if (!x.cal) { const b = borrTodos()[borrClave(x, true)]; if (b && b.ed) return fresca(Object.assign(b.ed, { x: Object.assign({}, b.ed.x, x), tocado: true })); }
+    if (x.cal && R3.eds[x.id]) return fresca(R3.eds[x.id]);
     const E = edNuevo2(x); if (x.cal) R3.eds[x.id] = E; return E; };
   const graba = E => { E.tocado = true; if (E.x.cal) { R3.eds[E.x.id] = E; return; }   // guardado: el cambio no vale hasta Guardar
     const t = borrTodos(); t[borrClave(E.x, true)] = { ed: E, h: new Date().toTimeString().slice(0, 5), dia: R.dia }; try { lsSet(LS_BORR, JSON.stringify(t)); } catch (e) {} };
@@ -2238,6 +2240,7 @@ function recepcion3(v, u) {
       <div class="c2h"><span class="c2n">${n}</span><span class="c2nm r3nm${E.comps.some(c => c.esp && c.tapL) ? ' r3tap' : ''}"${editable ? ` data-r3todo="${esc(id)}" title="Toca para poner (o quitar) los litros de la recogida"` : ''}><b>${esc(x.conductor || '')}</b>${x.viaje > 1 ? ` <span class="muted">· ${x.viaje}º viaje</span>` : ''}${x.matricula ? `<br><span class="mono r3mat">${esc(x.matricula)}</span>` : ''}</span>
         <span class="r3lim"><label><span class="tiny">Limpieza cisterna</span>${ci(id, 'limpieza', E.limpieza)}</label><label><span class="tiny">Filtro</span>${ci(id, 'filtro', E.filtro)}</label></span>
         ${falta.length && editable ? `<span class="r3mas">${falta.map(e => `<button class="lnk" data-r3add="${esc(id)}|${e}">+ ${NOM[e]}</button>`).join('')}</span>` : ''}
+        ${editable && st.orden.length > 1 ? `<span class="c2mv"><button data-r3mv="${esc(id)}|-1" ${n === 1 ? 'disabled' : ''} title="Subir: llegó antes">▲</button><button data-r3mv="${esc(id)}|1" ${n === st.orden.length ? 'disabled' : ''} title="Bajar: llegó después">▼</button></span>` : ''}
         ${x.cal ? '<span class="reg-ok" style="flex:0 0 auto">✓ REGISTRADO</span>' : `<button class="lnk r3sacar" data-r3fuera="${esc(id)}" title="Sacar este camión de la hoja (borra lo metido)"><span>✕</span>sacar</button>`}</div>
       ${usadas.map(fila).join('') || '<p class="small muted" style="margin:0">Toca «+ leche» para poner lo que trae.</p>'}
       ${editable ? `<div class="r3pie"><div class="c2firma">${firmado && !FIRMAS[borrClave(x, true)] ? `<div class="small" style="padding:8px 0"><span class="fir-ok">✍ Firmado</span> por ${esc((x.cal || {}).usuario || '')}</div>` : `<canvas data-r3pad="${esc(id)}"></canvas><div class="row" style="justify-content:space-between;align-items:center"><span class="tiny" data-r3fe="${esc(id)}">${FIRMAS[borrClave(x, true)] ? 'Firmado ✓' : x.cal ? '<b class="fir-no">Falta la firma</b>' : 'Firma'}</span><button class="lnk" data-r3fb="${esc(id)}" style="width:auto;padding:2px 8px">Borrar firma</button></div>`}</div>
@@ -2272,6 +2275,19 @@ function recepcion3(v, u) {
     setTimeout(() => { const el = v.querySelector(`[data-r3b="${x.id}"]`); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); });
   v.querySelectorAll('[data-r3add0]').forEach(b => b.onclick = () => { R3.otra = null; const x = xx(b.dataset.r3add0), E = edDe(x); if (!x.cal && !E.comps.some(c => c.esp)) prepara(x, E); graba(E); st.orden.push(x.id); pinta();
     setTimeout(() => { const el = v.querySelector(`[data-r3b="${x.id}"]`); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); });
+  // Cambiar un camión de sitio (se registró más tarde de lo que llegó). El orden guardado sale de ALTA: el que se mueve
+  // pasa a un segundo antes del que adelanta (o después del que deja atrás); si ya está guardado, se cambia en el servidor
+  v.querySelectorAll('[data-r3mv]').forEach(b => b.onclick = async () => { const [id, d] = b.dataset.r3mv.split('|'), i = st.orden.indexOf(id), j = i + (+d);
+    if (i < 0 || j < 0 || j >= st.orden.length) return; [st.orden[i], st.orden[j]] = [st.orden[j], st.orden[i]];
+    const k = st.orden.indexOf(id), al = z => { const y = xx(z); return (st.alta || {})[z] || (y && y.cal && y.cal.alta) || ''; }, ant = k > 0 ? al(st.orden[k - 1]) : '', sig = k < st.orden.length - 1 ? al(st.orden[k + 1]) : '';
+    const seg = (a, n) => { const t = new Date(a.replace(' ', 'T')); if (isNaN(t)) return ''; t.setSeconds(t.getSeconds() + n); const p = q => String(q).padStart(2, '0');
+      return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}`; };
+    let nueva = sig ? seg(sig, -1) : ant ? seg(ant, 1) : '';
+    if (nueva && ant && nueva <= ant) nueva = seg(ant, 1);
+    if (nueva) { st.alta = st.alta || {}; st.alta[id] = nueva; }
+    r3Escribir(); pinta();
+    const x = xx(id); if (x && x.cal && nueva) { try { await api('ordenRecepCalidad', { id, alta: nueva, fecha: R.dia }); x.cal.alta = nueva; if ((R.calDia || {})[id]) R.calDia[id].alta = nueva; delete st.alta[id]; r3Escribir(); }
+      catch (e) { toast(esRed(e) ? 'Sin conexión: el orden se queda en esta tablet y se manda al guardar.' : e.message); } } });
   v.querySelectorAll('[data-r3fuera]').forEach(b => b.onclick = () => { if (!confirm2(b)) return; const id = b.dataset.r3fuera, x = xx(id); borrarBorrador(x, true); delete FIRMAS[borrClave(x, true)];
     st.orden = st.orden.filter(z => z !== id); st.ext = st.ext.filter(z => z.id !== id); pinta(); });
   v.querySelectorAll('[data-r3add]').forEach(b => b.onclick = () => { const [id, e] = b.dataset.r3add.split('|'), E = E_(id), x = xx(id), ult = (R.compsCal || {})[normMat(x.matricula)] || {};
@@ -2312,12 +2328,12 @@ function recepcion3(v, u) {
     for (const c of usados) { if (!ppal(c)) return err(`Elige el depósito de ${NOM[c.esp]}.`); if (!c.visual) return err(`Marca el aspecto visual (C o I) de ${NOM[c.esp]}.`); }
     if (!E.limpieza || !E.filtro) return err('Marca la limpieza de la cisterna y la del filtro (C o I).');
     if (!ofi && !firmaImg) { const cv = v.querySelector(`[data-r3pad="${id}"]`); if (cv) cv.scrollIntoView({ block: 'center' }); return err('Firma en el recuadro antes de guardar.'); }
-    const recep = { viajeId: id, fecha: R.esHoy ? '' : R.dia, limpieza: E.limpieza, filtro: E.filtro, obs: E.obs || '', matricula: x.matricula, conductor: x.conductor,
+    const recep = { viajeId: id, fecha: R.esHoy ? '' : R.dia, alta: (st.alta || {})[id] || '', limpieza: E.limpieza, filtro: E.filtro, obs: E.obs || '', matricula: x.matricula, conductor: x.conductor,
       comps: usados.map(c => ({ id: c.id, esp: c.esp, ord: c.ord, nComp: String(c.n), contador: Math.round(num(c.contador)), temp: c.temp === '' ? '' : num(c.temp), ph: c.ph, dornic: c.dornic, visual: c.visual,
         reps: [{ dep: ppal(c), l: resto(c), tipo: 'PRINCIPAL' }].concat(extras(c).map(p => ({ dep: p.dep, l: Math.round(num(p.l)), tipo: p.tipo }))).filter(p => p.l > 0) })) };
     ocupado(b, 'Guardando…');
     try { const r = await api('guardarRecepCalidad', { recep, firmaImg }); borrarBorrador(x, true); delete FIRMAS[borrClave(x, true)]; delete R3.eds[id]; if (firmaImg) (R.firmados = R.firmados || new Set()).add('CAL|' + id);
-      st.ext = st.ext.filter(z => z.id !== id); r3Escribir(); toast('Registro guardado' + (r.firmado ? ' · firmado por ' + r.firmado : '')); recepcion(); }
+      if (st.alta) delete st.alta[id]; st.ext = st.ext.filter(z => z.id !== id); r3Escribir(); toast('Registro guardado' + (r.firmado ? ' · firmado por ' + r.firmado : '')); recepcion(); }
     catch (e) { libre(b); err(esRed(e) ? 'Sin conexión: no se ha guardado. Vuelve a pulsar cuando haya red.' : e.message); }
   });
   if ($('#r3hoy')) $('#r3hoy').onclick = () => { R.fecha = ''; recepcion(); };

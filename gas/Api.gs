@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 26;
+const API_VERSION = 27;
 
 function doPost(e) {
   try {
@@ -24,10 +24,10 @@ function doPost(e) {
     const roles = roles_(cond);
     // Cada rol tiene sus acciones; quien tiene varios roles (p. ej. OFICINA y CALIDAD) tiene la suma. El login es el del rol principal.
     const POR_ROL = {
-      OFICINA: { login: loginOficina, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
+      OFICINA: { login: loginOficina, ordenRecepCalidad: ordenRecepCalidad, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
         anularRecepcion: anularRecepcion, rehacerFichero: rehacerFichero, guardarExterno: guardarExterno, borrarExterno: borrarExterno, guardarCamionExt: guardarCamionExt, borrarCamionExt: borrarCamionExt, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta, guardarMezcla: guardarMezcla },
-      CALIDAD: { login: loginCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
-      RECEPCION: { login: loginRecepcion, firmar: firmar, guardarParte: guardarParte, recepViajes: recepViajes, firmasDia: firmasDia, historicoContadores: historicoContadores, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad },
+      CALIDAD: { login: loginCalidad, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
+      RECEPCION: { login: loginRecepcion, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, guardarParte: guardarParte, recepViajes: recepViajes, firmasDia: firmasDia, historicoContadores: historicoContadores, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad },
       CONDUCTOR: { login: login, iniciarViaje: iniciarViaje, guardar: guardar, trasvase: trasvase, cerrarViaje: cerrarViaje, historial: historial, anularViaje: anularViaje, retomarViaje: retomarViaje }
     };
     const acciones = {};
@@ -1148,7 +1148,8 @@ function guardarRecepCalidad(req, c) {
     const conds = {}; tabla_(HOJA_US_()).filas.forEach(function (x) { conds[x.CONDUCTOR_ID] = String(x.NOMBRE); });
     const fecha = prev.length ? String(prev[0].FECHA) : (cam.FECHA ? String(cam.FECHA) : fechaAtrasada_(r.fecha, c)), hora = prev.length ? String(prev[0].HORA) : ahora_('HH:mm');
     hoyOSoloCalidad_(fecha, c);
-    const alta = prev.length ? String(prev[0].ALTA || '') : ahora_('yyyy-MM-dd HH:mm:ss');
+    const altaOk = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(String(r.alta || ''));   // movido de sitio en la hoja (llegó antes de registrarlo)
+    const alta = altaOk ? String(r.alta) : prev.length ? String(prev[0].ALTA || '') : ahora_('yyyy-MM-dd HH:mm:ss');
     prev.map(function (x) { return x._fila; }).sort(function (a, b) { return b - a; }).forEach(function (f) { sh.deleteRow(f); });
     const filas = comps.map(function (x, i) {
       const o = { FECHA: fecha, HORA: hora, VIAJE_ID: id, DECA_NUM: v.DECA_NUM || cam.DECA_NUM || '', MATRICULA: v.MATRICULA || cam.MATRICULA || r.matricula || '',
@@ -1165,6 +1166,17 @@ function guardarRecepCalidad(req, c) {
     return { ok: true, fecha: fecha, fichero: fichero };
   } finally { lock.releaseLock(); }
 }
+/** Recepción 2: un registro de calidad cambia de sitio en el parte (se registró después de lo que llegó). El orden sale de ALTA. */
+function ordenRecepCalidad(req, c) {
+  const id = String(req.id || ''), alta = String(req.alta || '');
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(alta)) throw new Error('Orden no válido.');
+  const filas = tabla_('RECEPCION_CALIDAD').filas.filter(function (x) { return x.VIAJE_ID === id; });
+  if (!filas.length) throw new Error('Ese registro no está guardado.');
+  hoyOSoloCalidad_(String(filas[0].FECHA), c);
+  filas.forEach(function (x) { actualizar_('RECEPCION_CALIDAD', x._fila, { ALTA: alta }); });
+  return { ok: true };
+}
+
 /** Fecha con la que se guarda una recepción o el agua: hoy, salvo que OFICINA esté registrando un día anterior que se quedó
  *  sin hacer (por ejemplo, un camión del sábado que no se descargó en la app). Nunca un día futuro ni de hace más de 15 días. */
 /** Días anteriores: solo calidad y oficina (o la oficina pasando el papel de otro). Recepción (los operarios) solo trabaja en el día de hoy. */

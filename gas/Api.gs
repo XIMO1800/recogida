@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 30;
+const API_VERSION = 31;
 
 function doPost(e) {
   try {
@@ -24,9 +24,9 @@ function doPost(e) {
     const roles = roles_(cond);
     // Cada rol tiene sus acciones; quien tiene varios roles (p. ej. OFICINA y CALIDAD) tiene la suma. El login es el del rol principal.
     const POR_ROL = {
-      OFICINA: { login: loginOficina, litrosAnaliticas: litrosAnaliticas, guardarMirilla: guardarMirilla, ordenRecepCalidad: ordenRecepCalidad, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
+      OFICINA: { login: loginOficina, litrosAnaliticas: litrosAnaliticas, avisarGanadero: avisarGanadero, quitarAvisoGan: quitarAvisoGan, guardarMirilla: guardarMirilla, ordenRecepCalidad: ordenRecepCalidad, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
         anularRecepcion: anularRecepcion, rehacerFichero: rehacerFichero, guardarExterno: guardarExterno, borrarExterno: borrarExterno, guardarCamionExt: guardarCamionExt, borrarCamionExt: borrarCamionExt, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta, guardarMezcla: guardarMezcla },
-      CALIDAD: { login: loginCalidad, litrosAnaliticas: litrosAnaliticas, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
+      CALIDAD: { login: loginCalidad, litrosAnaliticas: litrosAnaliticas, avisarGanadero: avisarGanadero, quitarAvisoGan: quitarAvisoGan, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
       RECEPCION: { login: loginRecepcion, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, guardarParte: guardarParte, recepViajes: recepViajes, firmasDia: firmasDia, historicoContadores: historicoContadores, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad },
       CONDUCTOR: { login: login, iniciarViaje: iniciarViaje, guardar: guardar, trasvase: trasvase, cerrarViaje: cerrarViaje, historial: historial, anularViaje: anularViaje, retomarViaje: retomarViaje }
     };
@@ -50,6 +50,10 @@ function doPost(e) {
     const res = fn(req, quien);
     if (quien !== cond && res && res.ok) res.firmado = String(quien.NOMBRE);
     if (res && typeof res === 'object') res.apiVer = API_VERSION;
+    // Avisos de la oficina sobre un ganadero (analíticas): van al móvil del recogedor. Si algo falla aquí, la recogida no se entera
+    if (res && res.ok && (/^(iniciarViaje|retomarViaje|guardar)$/.test(req.accion) || (req.accion === 'login' && res.conductor))) {
+      try { if (req.accion === 'guardar') avisosVistos_(req.recs || [], cond); res.avisosGan = avisosGan_().map(function (a) { return { id: a.id, cod: a.cod, esp: a.esp, msg: a.msg }; }); } catch (e) { /* sin avisos */ }
+    }
     // Firma dibujada (lápiz) de la recepción o del registro de calidad: se guarda aparte, en FIRMAS
     if (res && res.ok && req.firmaImg && /^(guardarRecepcion|guardarRecepCalidad)$/.test(req.accion)) {
       try { guardarFirma_(req.accion === 'guardarRecepCalidad' ? 'CAL' : 'REC', String((req.recep || {}).viajeId || ''), res.fecha || ahora_('dd/MM/yyyy'), String(quien.NOMBRE), req.firmaImg); }
@@ -101,6 +105,45 @@ function firmasDia(req) {
   const cab = sh.getRange(2, 1, n, 4).getDisplayValues(), out = {};
   cab.forEach(function (r, i) { if (String(fecha2_(r[0])) === f) out[String(r[2]) + '|' + String(r[3])] = String(sh.getRange(i + 2, 6).getValues()[0][0]); });
   return { ok: true, firmas: out };
+}
+
+/* ───────────── Avisos al recogedor sobre un ganadero ─────────────
+   Los manda la oficina o calidad desde «Analíticas de leche» (TraceQueso Oficina). Uno activo por ganadero y especie.
+   Se quitan a mano, solos cuando sus muestras vuelven a salir bien (lo decide la oficina, que tiene las analíticas) o a los 30 días. */
+const CAB_AVGAN = ['ID', 'FECHA', 'CODIGO', 'ESPECIE', 'MENSAJE', 'MUESTRA', 'POR', 'ESTADO', 'VISTO_POR', 'VISTO_HORA', 'QUITADO_POR'];
+function avisosGan_() {
+  if (!SS.getSheetByName('AVISOS_GANADERO')) return [];
+  const lim = Date.now() - 30 * 864e5;
+  return tabla_('AVISOS_GANADERO').filas.filter(function (r) {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(r.FECHA));
+    return r.ID && r.ESTADO === 'ACTIVO' && m && new Date(+m[3], +m[2] - 1, +m[1]).getTime() > lim;
+  }).map(function (r) { return { id: String(r.ID), fecha: String(r.FECHA), cod: String(r.CODIGO), esp: String(r.ESPECIE), msg: String(r.MENSAJE), muestra: String(r.MUESTRA), por: String(r.POR), visto: String(r.VISTO_POR || ''), vistoHora: String(r.VISTO_HORA || '') }; });
+}
+/** cods: [{c, e}] (dos códigos si comparten muestra), msg, muestra: aaaammdd */
+function avisarGanadero(req, c) {
+  const msg = String(req.msg || '').replace(/\s+/g, ' ').trim(), cods = (req.cods || []).filter(function (z) { return z && z.c && /^[DOCV]$/.test(String(z.e)); }).slice(0, 4);
+  if (!msg || msg.length > 240) throw new Error('Escribe el aviso (como mucho 240 letras).');
+  if (!cods.length) throw new Error('Falta el ganadero.');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = hoja_('AVISOS_GANADERO', CAB_AVGAN), t = tabla_('AVISOS_GANADERO');
+    t.filas.forEach(function (r) { if (r.ESTADO === 'ACTIVO' && cods.some(function (z) { return String(z.c) === String(r.CODIGO) && String(z.e) === String(r.ESPECIE); })) actualizar_('AVISOS_GANADERO', r._fila, { ESTADO: 'CAMBIADO', QUITADO_POR: String(c.NOMBRE) }); });
+    const ts = Date.now().toString(36).toUpperCase(), filas = cods.map(function (z, i) { return ['AV' + ts + '-' + (i + 1), ahora_('dd/MM/yyyy HH:mm'), String(z.c), String(z.e), msg, String(req.muestra || ''), String(c.NOMBRE), 'ACTIVO', '', '', '']; });
+    sh.getRange(sh.getLastRow() + 1, 1, filas.length, CAB_AVGAN.length).setNumberFormat('@').setValues(filas);
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  return { ok: true, avisos: avisosGan_() };
+}
+function quitarAvisoGan(req, c) {
+  const ids = (req.ids || []).map(String);
+  if (SS.getSheetByName('AVISOS_GANADERO')) { tabla_('AVISOS_GANADERO').filas.forEach(function (r) { if (r.ESTADO === 'ACTIVO' && ids.indexOf(String(r.ID)) >= 0) actualizar_('AVISOS_GANADERO', r._fila, { ESTADO: 'QUITADO', QUITADO_POR: req.auto ? 'SOLO (muestras bien)' : String(c.NOMBRE) }); }); SpreadsheetApp.flush(); }
+  return { ok: true, avisos: avisosGan_() };
+}
+/** El recogedor apuntó los litros con el aviso delante: queda quién y cuándo (la primera vez) */
+function avisosVistos_(recs, c) {
+  const ids = {}; recs.forEach(function (r) { if (r.aviso) ids[String(r.aviso)] = String(r.fecha || '') + ' ' + String(r.hora || ''); });
+  if (!Object.keys(ids).length || !SS.getSheetByName('AVISOS_GANADERO')) return;
+  tabla_('AVISOS_GANADERO').filas.forEach(function (r) { if (ids[r.ID] && !r.VISTO_POR) actualizar_('AVISOS_GANADERO', r._fila, { VISTO_POR: String(c.NOMBRE), VISTO_HORA: ids[r.ID] }); });
 }
 
 /* ───────────── Acciones ───────────── */
@@ -523,7 +566,7 @@ function litrosAnaliticas(req, c) {
   if (SS.getSheetByName('PARTE_DIA')) tabla_('PARTE_DIA').filas.forEach(function (r) { const f = dentro(r.FECHA); if (f) String(r.RESTOS || '').split('|').forEach(function (z) { const x = z.split(':'), l = numES_(x[1]); if (l > 0) restos.push([f, x[0].trim(), l]); }); });
   const mirilla = [];   // MIRILLA de PARTE_DIA: litros que se ven en cada depósito, con el mismo formato que RESTOS
   if (SS.getSheetByName('PARTE_DIA')) tabla_('PARTE_DIA').filas.forEach(function (r) { const f = dentro(r.FECHA); if (f) String(r.MIRILLA || '').split('|').forEach(function (z) { const x = z.split(':'), l = numES_(x[1]); if (l > 0) mirilla.push([f, x[0].trim(), l]); }); });
-  return { ok: true, rec: rec, dep: dep, agua: agua, restos: restos, mirilla: mirilla };
+  return { ok: true, rec: rec, dep: dep, agua: agua, restos: restos, mirilla: mirilla, avisos: avisosGan_() };
 }
 function historicoViajes(req, c) {
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0);

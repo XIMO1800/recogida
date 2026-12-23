@@ -391,20 +391,21 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v200 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v201 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
 const S0 = { pin: null, datos: null, sel: [], pref: null, cam: null, nuevosCam: [],
              viaje: null, cadena: [], decas: [], list: [], rec: {}, lastI: null,
              cola: { recs: {}, cierres: [] } };
+// MEMLS tiene que estar ANTES de cargar(): del v191 al v200 estaba después y, al abrir la app, no se recuperaba nada de lo guardado (PIN, viaje, sin enviar)
+const MEMLS = {}; let lsAviso = false;
 let S = Object.assign({}, S0, cargar() || {});
 // Migración: viajes en curso guardados antes de la clave código|especie
 (S.list || []).forEach(x => { if (x.k) return; const g = (S.datos && S.datos.ganaderos || []).find(g => g.cod === x.cod) || { cod: x.cod, esp: 'O' }; x.esp = g.esp; x.k = g.cod + '|' + g.esp; if (S.rec && S.rec[x.cod]) { S.rec[x.k] = S.rec[x.cod]; delete S.rec[x.cod]; } });
 const U = { view: null, camMode: null, nt: null, map: null, volver: null, vistaPrev: null, pos: null, ocupado: false };
 /* Memoria del aparato. Si el navegador no deja guardar (memoria llena: las apps de ximo1800.github.io la comparten), lo metido
    se queda en la memoria de la app y se borra lo viejo (hojas de días pasados) para hacer sitio. */
-const MEMLS = {}; let lsAviso = false;
 function lsGet(k) { if (k in MEMLS) return MEMLS[k]; try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsLimpiar() { try { const lim = Date.now() - 5 * 864e5, fN = d => { const m = /(\d{2})\/(\d{2})\/(\d{4})$/.exec(d); return m ? new Date(+m[3], m[2] - 1, +m[1]).getTime() : 0; };
   Object.keys(localStorage).forEach(k => { if (/^rl_(c2|r3)_/.test(k) && fN(k) && fN(k) < lim) localStorage.removeItem(k); }); } catch (e) {} }
@@ -517,6 +518,7 @@ async function api(accion, datos) {
     if (j.error === 'PIN incorrecto' && accion !== 'login') { pinCaducado(); throw new Error('El PIN ha cambiado. Escribe el nuevo.'); }
     throw new Error(j.error || 'Error del servidor');
   }
+  if (j.avisosGan && accion !== 'login' && S.datos && S.datos.conductor) { S.datos.avisos = j.avisosGan; persistir(); }   // avisos de la oficina: se quedan en el móvil
   return j;
 }
 const esRed = e => !(e instanceof Error) || /fetch|network|Failed|Load failed|NetworkError/i.test(e.message);
@@ -625,7 +627,7 @@ function pinView(msg) {
   show('vPin', 'Recogida de leche', 'Quesos El Hidalgo');
 }
 function cargarDatos(d) {
-  S.datos = { conductor: d.conductor, rutas: d.rutas, ganaderos: d.ganaderos, camiones: d.camiones, config: d.config, hoy: d.hoy || { viajes: [], recs: {} } };
+  S.datos = { conductor: d.conductor, rutas: d.rutas, ganaderos: d.ganaderos, camiones: d.camiones, config: d.config, hoy: d.hoy || { viajes: [], recs: {} }, avisos: d.avisosGan || [] };
   const rs = misRutas();
   S.sel = S.sel.filter(r => rs.includes(r)); if (!S.sel.length && rs.length) S.sel = [rs[0]];
   if (!CAM(S.cam)) S.cam = CAM(d.conductor.habitual) ? d.conductor.habitual : (d.camiones[0] || {}).id;
@@ -810,6 +812,7 @@ const viajesHoy = rs => HOY().viajes.filter(v => !(S.cadena || []).includes(v.id
 const txtViaje = v => `DeCA ${v.deca} · ${v.matricula} · ${v.ini}${v.fin ? '–' + v.fin : ''}${/CURSO/.test(v.estado) ? ' (sin cerrar)' : ''} · ${fmt(v.litros)} l${v.conductor !== D().conductor.id ? ' · ' + v.conductor : ''}`;
 // Un mismo ganadero puede tener dos especies (oveja y cabra): cada especie es una parada distinta (clave código|especie)
 const kg = g => g.cod + '|' + g.esp;
+const avGan = g => ((D() || {}).avisos || []).find(a => a.cod === g.cod && a.esp === g.esp);   // aviso de la oficina sobre ese ganadero
 const gan = k => D().ganaderos.find(g => kg(g) === k) || D().ganaderos.find(g => g.cod === k) || { cod: String(k).split('|')[0], nom: String(k).split('|')[0], esp: String(k).split('|')[1] || 'O', dl: '', pue: '', ult: 0 };
 
 function deca() {
@@ -872,7 +875,7 @@ function lista() {
     <span class="lbl">Siguiente parada · ${next + 1} de ${L.length}</span>
     <h2>${esc(gan(nx.k).nom)}</h2>
     <p>${esc(gan(nx.k).pue)} · ${labelEsp(gan(nx.k).esp)} · destino ${habitual(gan(nx.k))}</p>
-    <button class="btn" id="anotar">Anotar recogida</button>
+    ${avGan(gan(nx.k)) ? '<p><b style="color:var(--warn)">⚠ Hay un aviso de la oficina</b></p>' : ''}<button class="btn" id="anotar">Anotar recogida</button>
   </div>` : `<div class="msg ok">Todos los ganaderos anotados. Ya puedes terminar el viaje.</div>`}
   <div class="card stack">
     <div class="route-head"><span class="lbl">${done} de ${L.length} ganaderos</span><b class="num" style="font-family:var(--display);font-size:24px">${fmt(sum)} l</b></div>
@@ -893,7 +896,7 @@ function lista() {
     const cambio = i > 0 && !prevRuta && grp(gan(L[i - 1].k).esp) !== grp(g.esp);
     return `${prevRuta || (i === 0 && S.viaje.rutas.length > 1) ? `<span class="lbl" style="margin-top:6px">Ruta ${+x.ruta}</span>` : ''}${cambio ? `<span class="small" style="color:var(--warn);font-weight:700;padding-left:4px">↓ Cambio de manguera: ${grp(g.esp) === 'OV' ? 'vaca/cabra → oveja' : 'oveja → vaca/cabra'}</span>` : ''}
       <button class="farm ${cls} ${bgEsp(g.esp)}" data-i="${i}"><span class="n">${i + 1}</span>
-      <span class="main"><span class="name">${esc(g.nom)}</span><span class="sub">${esc(g.pue)} · <span class="sp-${g.esp}">${labelEsp(g.esp)}</span></span></span>
+      <span class="main"><span class="name">${esc(g.nom)}</span><span class="sub">${avGan(g) ? '<b style="color:var(--warn)">⚠ Aviso</b> · ' : ''}${esc(g.pue)} · <span class="sp-${g.esp}">${labelEsp(g.esp)}</span></span></span>
       <span class="st num">${st}</span></button>`;
   }).join('')}</div>
   <button class="btn ${done === L.length ? '' : 'sec'}" id="fin">Terminar viaje</button>
@@ -918,6 +921,7 @@ function ficha(i) {
   v.innerHTML = `<div class="card farmer-head ${bgEsp(g.esp)}">
       <div style="min-width:0"><h3 class="fname">${esc(g.nom)}</h3><p class="small muted"><span class="mono">${esc(g.cod)}</span> · R${+x.ruta}/${esc(x.ord)} · ${esc(g.pue)}</p></div>
       <span class="sp-badge sp-${g.esp}">${labelEsp(g.esp)}</span></div>
+    ${avGan(g) ? `<div class="msg warn" id="avGan" style="font-size:18px;line-height:1.35"><b style="display:block;font-size:14px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px">⚠ Aviso de la oficina</b>${esc(avGan(g).msg)}</div>` : ''}
     <div class="pair">
       <div class="field"><label class="lbl" for="lit">Litros</label>
         <div class="unit"><input class="big" id="lit" inputmode="numeric" enterkeyhint="next" autocomplete="off" value="${r.litros ?? ''}" placeholder="0"><span>L</span></div></div>
@@ -1098,6 +1102,7 @@ function ficha(i) {
       inc: !sin && t > cf.tempAviso, mezcla: !sin && (!compat(g.esp, comp(dest)).ok || !!arr && arr.tipo === 'reparto' && !compat(g.esp, comp(arr.dest)).ok || !!rep && !compat(g.esp, comp(rep.dest)).ok),
       lat: U.pos ? +U.pos.latitude.toFixed(6) : '', lon: U.pos ? +U.pos.longitude.toFixed(6) : ''
     };
+    if (avGan(g) && $('#avGan')) rec.aviso = avGan(g).id;   // lo tuvo delante al apuntar
     S.rec[kg(g)] = rec;
     if (!sin) { g.ult = l; if (!rec.mezcla) g.dl = rec.letra; }
     S.lastI = i; persistir(); encolar(rec);

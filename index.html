@@ -391,7 +391,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v199 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v200 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -2022,7 +2022,7 @@ function contadores2(v, u) {
   const mirProp = M => { const z = M.mejor; if (!z) return ''; const sg = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
     return `<div class="${Math.max(Math.abs(M.d[z.a]), Math.abs(M.d[z.de])) >= 150 ? 'msg warn ' : ''}stack" style="gap:8px;margin:0"><span>Arrastre del <b>${esc(z.id)}</b> al depósito ${esc(z.a)}: puso <b>${fmt(z.arr)}</b>. Con <b>${fmt(z.nuevo)}</b> quedan ${sg(z.dDe)} en el ${esc(z.de)} y ${sg(z.dA)} en el ${esc(z.a)}.</span><button class="btn" id="c2mirOk" style="width:auto;min-height:40px;padding:4px 16px">Poner ${fmt(z.nuevo)}</button></div>`; };
   const mirHtml = () => { if (!ofi) return ''; const M = mirDatos(), ds = silos.filter(d => M.tot[d] > 0 || M.mir[d] > 0); if (!ds.length) return '';
-    return `<div class="card stack"><span class="lbl">Mirilla · litros que se ven <span class="muted" id="c2mirE" style="font-weight:500"></span></span>
+    return `<div class="card stack"><span class="lbl">Litros reales <span class="muted" id="c2mirE" style="font-weight:500"></span></span>
       <div class="c2agd" style="--nd:${ds.length}">${ds.map(d => `<div><span class="tiny">Dep. ${esc(d)}</span><div class="unit c2l"><input inputmode="numeric" enterkeyhint="done" maxlength="5" data-c2mir="${esc(d)}" value="${M.mir[d] || ''}" placeholder="0"><span>L</span></div><span class="small" data-c2mird="${esc(d)}">${mirDif(M, d)}</span></div>`).join('')}</div><div id="c2mirP">${mirProp(M)}</div></div>`; };
   // Tocar un depósito: lo que ha entrado en él según la hoja, en orden (cada cisterna, sus arrastres y el agua)
   const depDet = dep => { const it = []; let nA2 = 0;

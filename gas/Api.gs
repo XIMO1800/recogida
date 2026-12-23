@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 28;
+const API_VERSION = 29;
 
 function doPost(e) {
   try {
@@ -519,7 +519,9 @@ function litrosAnaliticas(req, c) {
     rec.push([f, String(r.RUTA), String(r.CODIGO), String(r.ESPECIE), String(r.DESTINO || ''), numES_(r.LITROS_DESTINO), String(r.DESTINO_2 || ''), numES_(r.LITROS_DESTINO_2), String(r.DESTINO_3 || ''), numES_(r.LITROS_DESTINO_3)]); });
   if (SS.getSheetByName('RECEPCIONES')) tabla_('RECEPCIONES').filas.forEach(function (r) { const f = dentro(r.FECHA), l = numES_(r.LITROS_DEPOSITO); if (f && l > 0) dep.push([f, String(r.COMPARTIMENTO), String(r.ESPECIE), String(r.DEPOSITO), l]); });
   if (SS.getSheetByName('AGUA')) tabla_('AGUA').filas.forEach(function (r) { const f = dentro(r.FECHA), l = numES_(r.LITROS); if (f && l > 0) agua.push([f, String(r.DEPOSITO), l]); });
-  return { ok: true, rec: rec, dep: dep, agua: agua };
+  const restos = [];   // RESTOS de PARTE_DIA: «deposito:litros:especie|…», lo que quedaba del día anterior
+  if (SS.getSheetByName('PARTE_DIA')) tabla_('PARTE_DIA').filas.forEach(function (r) { const f = dentro(r.FECHA); if (f) String(r.RESTOS || '').split('|').forEach(function (z) { const x = z.split(':'), l = numES_(x[1]); if (l > 0) restos.push([f, x[0].trim(), l]); }); });
+  return { ok: true, rec: rec, dep: dep, agua: agua, restos: restos };
 }
 function historicoViajes(req, c) {
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0);

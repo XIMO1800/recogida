@@ -391,7 +391,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v205 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v206 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -2042,7 +2042,10 @@ function contadores2(v, u) {
   /* (v203) RESTO: la leche del día anterior que no se fabricó. Se ofrece lo que había (lo real si se apuntó; si no, contadores + agua +
      resto) y se puede cambiar por la parte que quedó. Se guarda con el parte (RESTOS). */
   const rstDe = d => (st.restos || []).filter(z => String(z.dep) === String(d)).reduce((a, z) => a + Math.round(num(z.l) || 0), 0);
-  const ayL = d => Math.round(((R.antes || {}).deps || {})[d] || 0);
+  // (v206) Si se quita un resto puesto a mano y se vuelve a pinchar, sale el que había puesto, no el calculado
+  const rsKey = 'rl_c2_rs_' + R.dia, rsMio = () => { try { return JSON.parse(lsGet(rsKey) || '{}') || {}; } catch (e) { return {}; } };
+  const rsGuarda = d => { const n = rstDe(d); if (n > 0) lsSet(rsKey, JSON.stringify(Object.assign(rsMio(), { [d]: n }))); };
+  const ayL = d => rsMio()[d] || Math.round(((R.antes || {}).deps || {})[d] || 0);
   // Tocar un depósito: lo que ha entrado en él según la hoja, en orden (cada cisterna, sus arrastres y el agua)
   const depDet = dep => { const it = []; let nA2 = 0;
     st.orden.forEach(id => { if (esAg(id)) { nA2++; const l = (AV[id] || { vals: {} }).vals[dep] || 0; if (l) it.push({ c: `<span class="tank">AG${nA2}</span> <b>Agua de arrastre</b>`, q: '', l }); return; }
@@ -2081,8 +2084,8 @@ function contadores2(v, u) {
   const enlDeps = () => { v.querySelectorAll('[data-c2dp]').forEach(b => b.onclick = e => { if (e.target.closest('input,button,.c2fi')) return; C2.depSel = C2.depSel === b.dataset.c2dp ? null : b.dataset.c2dp; contadores2(v, u); });
     if (!ofi) return; const foco = d => { const e = [...v.querySelectorAll('[data-c2rs]')].find(x => x.dataset.c2rs === d); if (e) { e.focus(); e.select(); } };
     v.querySelectorAll('[data-c2ry]').forEach(b => { b.onclick = () => { const d = b.dataset.c2ry, y = ayL(d); C2.rsAb = R.dia + '|' + d; if (y) ponResto(d, y); pinta(); if (!y) foco(d); }; });
-    v.querySelectorAll('[data-c2rq]').forEach(b => { b.onclick = () => { C2.rsAb = null; ponResto(b.dataset.c2rq, 0); pinta(); }; });
-    v.querySelectorAll('[data-c2rs]').forEach(inp => { inp.oninput = () => { C2.rsAb = R.dia + '|' + inp.dataset.c2rs; ponResto(inp.dataset.c2rs, inp.value.replace(/\D/g, '')); c2Escribir(); mirPinta(); }; });
+    v.querySelectorAll('[data-c2rq]').forEach(b => { b.onclick = () => { C2.rsAb = null; rsGuarda(b.dataset.c2rq); ponResto(b.dataset.c2rq, 0); pinta(); }; });
+    v.querySelectorAll('[data-c2rs]').forEach(inp => { inp.onfocus = () => rsGuarda(inp.dataset.c2rs); inp.onchange = () => rsGuarda(inp.dataset.c2rs); inp.oninput = () => { C2.rsAb = R.dia + '|' + inp.dataset.c2rs; ponResto(inp.dataset.c2rs, inp.value.replace(/\D/g, '')); c2Escribir(); mirPinta(); }; });
     v.querySelectorAll('[data-c2mir]').forEach(inp => { inp.oninput = () => mirGuarda(inp); }); };
   // Si se está escribiendo dentro de una tarjeta no se vuelve a dibujar (se perdería el cursor): solo se cambian los números
   const pintaDeps = () => { const dd = $('#c2deps'); if (!dd || !document.body.contains(dd)) return; const a = document.activeElement; if (!(a && a.tagName === 'INPUT' && dd.contains(a))) { dd.innerHTML = depsHtml(); enlDeps(); } if (C2.mir) C2.mir(); };

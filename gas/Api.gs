@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 31;
+const API_VERSION = 32;
 
 function doPost(e) {
   try {
@@ -1035,10 +1035,25 @@ function recepViajes(req, c) {
   const recepUs = esOficina_(c) ? tabla_(HOJA_US_()).filas.filter(function (r) { return String(r.ACTIVO).toUpperCase() !== 'NO' && esRecepcion_(r) && !esOficina_(r); }).map(function (r) { return String(r.NOMBRE); }) : [];
   return { ok: true, recepUs: recepUs, fecha: fechas[0], hoy: !otroDia, externos: externos, camionesExt: camionesExt_(), viajes: salida, depositos: depositos_(), hasta: ahora_('HH:mm'), calidad: calidad, compsCal: compsCal, camiones: camionesAct,
     mezclas: mezclas, firmados: firmadosDia_(fechas[0]), parte: { obs: String(pd.OBSERVACIONES || ''), verificado: String(pd.VERIFICADO_POR || ''), horaVerif: String(pd.HORA_VERIFICACION || ''), cerradoPor: String(pd.CONTADORES_POR || ''), horaCierre: String(pd.CONTADORES_HORA || ''), envio: String(pd.CONTADORES_ENVIO || ''), envioPor: String(pd.CONTADORES_ENVIO_POR || ''), sello: String(pd.CONTADORES_SELLO || ''), restos: restos_(pd.RESTOS), mirilla: restos_(pd.MIRILLA) },
+    antes: esOficina_(c) ? antesDep_(fechas[0]) : null,
     ventas: tabla_('VENTAS_LECHE').filas.filter(function (r) { return r.FECHA === fechas[0]; }).map(function (r) { return { id: r.ID, dep: String(r.DEPOSITO), esp: String(r.ESPECIE), l: numES_(r.LITROS), cliente: String(r.CLIENTE), hora: String(r.HORA), usuario: String(r.USUARIO) }; }),
     aguaDef: { arranque: Number(cfg.AGUA_ARRANQUE) || 70, final: Number(cfg.AGUA_FINAL) || 70 },
     aguaHoy: tabla_('AGUA').filas.filter(function (r) { return r.FECHA === fechas[0]; })
       .map(function (r) { return { cod: String(r.CODIGO), dep: String(r.DEPOSITO), l: numES_(r.LITROS), desde: String(r.DESDE_VIAJE || '') }; }) };
+}
+/** Lo que había en cada depósito el último día con leche antes de «fecha» (hasta 6 días atrás), para ofrecerlo como resto:
+ *  los litros reales si la oficina los apuntó; si no, contadores + agua + el resto que ya hubiera. {fecha, deps: {dep: litros}} */
+function antesDep_(fecha) {
+  const n = fechaNum_(fecha); if (!n) return null;
+  const x = new Date(+String(n).slice(0, 4), +String(n).slice(4, 6) - 1, +String(n).slice(6) - 6), min = x.getFullYear() * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
+  const D = {}, F = {}, M = {}, suma = function (f0, dep, l) { const f = fechaNum_(f0), d = String(dep || '').trim(); if (!f || f >= n || f < min || !d || !(l > 0)) return; F[f] = String(f0); D[f] = D[f] || {}; D[f][d] = (D[f][d] || 0) + l; };
+  tabla_('RECEPCIONES').filas.forEach(function (r) { if (String(r.ESPECIE).toUpperCase() !== 'AGUA') suma(r.FECHA, r.DEPOSITO, numES_(r.LITROS_DEPOSITO)); });
+  tabla_('AGUA').filas.forEach(function (r) { suma(r.FECHA, r.DEPOSITO, numES_(r.LITROS)); });
+  tabla_('PARTE_DIA').filas.forEach(function (r) { restos_(r.RESTOS).forEach(function (z) { suma(r.FECHA, z.dep, z.l); }); M[fechaNum_(r.FECHA)] = restos_(r.MIRILLA); });
+  const f = Math.max.apply(null, [0].concat(Object.keys(D).map(Number))); if (!f) return null;
+  (M[f] || []).forEach(function (z) { D[f][z.dep] = z.l; });
+  Object.keys(D[f]).forEach(function (d) { D[f][d] = Math.round(D[f][d]); });
+  return { fecha: F[f], deps: D[f] };
 }
 function recepObj_(filas, cam) {
   if (!filas && !cam) return null;

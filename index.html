@@ -391,7 +391,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v207 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v208 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -406,13 +406,19 @@ let S = Object.assign({}, S0, cargar() || {});
 const U = { view: null, camMode: null, nt: null, map: null, volver: null, vistaPrev: null, pos: null, ocupado: false };
 /* Memoria del aparato. Si el navegador no deja guardar (memoria llena: las apps de ximo1800.github.io la comparten), lo metido
    se queda en la memoria de la app y se borra lo viejo (hojas de días pasados) para hacer sitio. */
-function lsGet(k) { if (k in MEMLS) return MEMLS[k]; try { return localStorage.getItem(k); } catch (e) { return null; } }
+// (v208) Si no cabe en la memoria del navegador, se guarda en la de la pestaña (va aparte): aguanta un F5, no el cerrar la pestaña
+function lsGet(k) { if (k in MEMLS) return MEMLS[k]; try { const t = sessionStorage.getItem('ss_' + k); if (t != null) return t; } catch (e) {} try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsLimpiar() { try { const lim = Date.now() - 5 * 864e5, fN = d => { const m = /(\d{2})\/(\d{2})\/(\d{4})$/.exec(d); return m ? new Date(+m[3], m[2] - 1, +m[1]).getTime() : 0; };
   Object.keys(localStorage).forEach(k => { if (/^rl_(c2|r3)_/.test(k) && fN(k) && fN(k) < lim) localStorage.removeItem(k); }); } catch (e) {} }
-function lsSet(k, v) { MEMLS[k] = v; try { localStorage.setItem(k, v); U.lsFallo = false; } catch (e) { lsLimpiar(); try { localStorage.setItem(k, v); } catch (e2) {
-  // (v203) lo que llena el navegador es la copia de datos de TraceQueso, que se vuelve a bajar sola: se quita, igual que hace él mismo
-  try { localStorage.removeItem('tq_datos_cache'); localStorage.removeItem('tq_datos_cache_time'); localStorage.setItem('tq_datos_cache_parcial', '1'); localStorage.setItem(k, v); U.lsFallo = false; return; } catch (e4) {}
-  U.lsFallo = true; if (!lsAviso) { lsAviso = true; setTimeout(() => { try { toast('Esta tablet no tiene sitio para guardar: no recargues la página hasta que se envíe'); } catch (e3) {} }, 0); } } } }
+function lsSet(k, v) { MEMLS[k] = v; const pon = () => { try { localStorage.setItem(k, v); } catch (e) { return false; } U.lsFallo = U.lsPesta = false; try { sessionStorage.removeItem('ss_' + k); } catch (e) {} return true; };
+  if (pon()) return; lsLimpiar(); if (pon()) return;
+  // (v203, v208) copias de TraceQueso que se vuelven a bajar solas: se quitan, igual que hace él mismo cuando le falta sitio
+  try { localStorage.removeItem('tq_datos_cache'); localStorage.removeItem('tq_datos_cache_time'); localStorage.setItem('tq_datos_cache_parcial', '1'); } catch (e) {} if (pon()) return;
+  try { ['tq_ubic_cache', 'tq_stock_cache', 'tq_cajanegra'].forEach(x => localStorage.removeItem(x)); } catch (e) {} if (pon()) return;
+  U.lsPesta = true; try { sessionStorage.setItem('ss_' + k, v); return; } catch (e) {}
+  U.lsFallo = true; if (!lsAviso) { lsAviso = true; setTimeout(() => { try { toast('Esta tablet no tiene sitio para guardar: no recargues la página hasta que se envíe'); } catch (e3) {} }, 0); } }
+// Lo que más ocupa en este navegador, para saber qué limpiar
+function lsGrandes() { try { return Object.keys(localStorage).map(k => [k, Math.round((k.length + (localStorage.getItem(k) || '').length) / 1024)]).sort((a, b) => b[1] - a[1]).slice(0, 4).map(z => z[0] + ' ' + z[1] + ' KB').join(' · '); } catch (e) { return ''; } }
 lsLimpiar();
 function cargar() { try { return JSON.parse(lsGet(LS)); } catch (e) { return null; } }
 function persistir() { try { lsSet(LS, JSON.stringify(S)); } catch (e) {} }
@@ -2059,7 +2065,7 @@ function contadores2(v, u) {
         : rst ? `<p style="margin:0"><b>Resto del día anterior: ${fmt(rst)} l</b></p>` : ''}
       <p class="small muted" style="margin:0">Lo que ha entrado ${R.esHoy === false ? 'ese día' : 'hoy'} según la hoja, en orden.</p>
       ${it.length ? `<div class="c2dl">${it.map(z => `<div class="c2di ${z.e ? bgEsp(z.e) : ''}"><span>${z.c}${z.q ? `<br><span class="small muted">${z.q}</span>` : ''}</span><b class="num">${fmt(z.l)}</b></div>`).join('')}</div>` : '<p class="muted" style="margin:0">Todavía no ha entrado nada.</p>'}</div>`; };
-  v.innerHTML = `${U.lsFallo ? '<div class="msg bad"><b>Este aparato no tiene sitio para guardar la hoja.</b> Lo que metes se manda al servidor a los pocos segundos: no recargues ni cierres hasta que arriba ponga «✓ enviado».</div>' : ''}${C2.conf ? `<div class="msg bad stack" style="gap:8px"><b>⚠ ${esc(C2.conf.por || 'Otro aparato')} ha enviado el parte${C2.conf.hora ? ' a las ' + esc(C2.conf.hora) : ''}, después de lo que tienes aquí.</b><span>Lo de aquí no se ha enviado, para no machacar lo suyo. Elige:</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2confHoja" style="width:auto;min-height:42px;padding:4px 16px">Coger lo de la hoja (lo último enviado)</button><button class="btn ghost" id="c2confMio" style="width:auto;min-height:42px;padding:4px 16px">Mandar lo de aquí (sustituye lo suyo)</button></div></div>` : ''}${ofi || cal ? `<div class="card stack" style="gap:8px">${diaNavHtml()}</div>` : R.esHoy === false ? `<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="c2hoy" style="width:auto;min-height:36px;padding:4px 14px">Ir a hoy</button>${editable ? '' : '<span class="small muted">Solo lectura: los días anteriores solo los cambian calidad u oficina.</span>'}</div>` : ''}<div class="card stack"><span class="lbl">Depósitos de leche · toca uno para ver qué ha entrado <span class="muted" id="c2mirE" style="font-weight:500"></span></span><div class="tally${ofi ? ' c2ofg' : ''}" id="c2deps">${depsHtml()}</div>${ofi ? '<div id="c2mirP"></div>' : ''}</div>${C2.depSel ? depDet(C2.depSel) : ''}
+  v.innerHTML = `${U.lsFallo ? '<div class="msg bad"><b>Este aparato no tiene sitio para guardar la hoja.</b> Lo que metes se manda al servidor a los pocos segundos: no recargues ni cierres hasta que arriba ponga «✓ enviado».</div>' : ''}${ofi && (U.lsPesta || U.lsFallo) ? `<p class="small muted" style="margin:0">Navegador lleno: ${esc(lsGrandes())}</p>` : ''}${C2.conf ? `<div class="msg bad stack" style="gap:8px"><b>⚠ ${esc(C2.conf.por || 'Otro aparato')} ha enviado el parte${C2.conf.hora ? ' a las ' + esc(C2.conf.hora) : ''}, después de lo que tienes aquí.</b><span>Lo de aquí no se ha enviado, para no machacar lo suyo. Elige:</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2confHoja" style="width:auto;min-height:42px;padding:4px 16px">Coger lo de la hoja (lo último enviado)</button><button class="btn ghost" id="c2confMio" style="width:auto;min-height:42px;padding:4px 16px">Mandar lo de aquí (sustituye lo suyo)</button></div></div>` : ''}${ofi || cal ? `<div class="card stack" style="gap:8px">${diaNavHtml()}</div>` : R.esHoy === false ? `<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="c2hoy" style="width:auto;min-height:36px;padding:4px 14px">Ir a hoy</button>${editable ? '' : '<span class="small muted">Solo lectura: los días anteriores solo los cambian calidad u oficina.</span>'}</div>` : ''}<div class="card stack"><span class="lbl">Depósitos de leche · toca uno para ver qué ha entrado <span class="muted" id="c2mirE" style="font-weight:500"></span></span><div class="tally${ofi ? ' c2ofg' : ''}" id="c2deps">${depsHtml()}</div>${ofi ? '<div id="c2mirP"></div>' : ''}</div>${C2.depSel ? depDet(C2.depSel) : ''}
     ${hoja}
     ${enHoja.length ? `<button class="btn sec" id="c2agua" style="margin:2px 0 4px">+ Agua de arrastre${sinAgua ? ` (cierra ${sinAgua === 1 ? 'el último camión' : 'los ' + sinAgua + ' últimos camiones'})` : ''}</button>` : ''}
     ${enHoja.length && editable ? `<div class="card stack c2cierre"><button class="btn" id="c2cerrar">${(R.parte || {}).cerradoPor ? 'Volver a cerrar el parte' : 'Cerrar el parte del día'}</button>${(R.parte || {}).cerradoPor && PT.hAuto !== st.envH ? '<button class="btn ghost" id="c2desh">Deshacer mis cambios (dejarlo como estaba cerrado)</button>' : ''}

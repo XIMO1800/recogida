@@ -391,7 +391,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v201 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v202 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -3235,7 +3235,8 @@ function _pinTQ() {
   try {
     if (!/[?&]desde=oficina/.test(location.search)) return false;
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
-    const s = JSON.parse(localStorage.getItem('tq_sesion') || 'null');
+    let s = null; try { const o = window.opener && window.opener.CU; if (o && o.pin) s = { u: { pin: o.pin }, ts: Date.now() }; } catch (e) {}   // (v202) primero, quien está en la oficina que abre esta pestaña
+    if (!s) s = JSON.parse(localStorage.getItem('tq_sesion') || 'null');
     if (!s || !s.u || !s.u.pin || !s.ts || Date.now() - s.ts > 14 * 3600 * 1000) return false;
     pinView(); const i = $('#pin'), b = $('#entrar'); if (!i || !b) return false;
     i.value = String(s.u.pin); window._pinTQauto = true; b.click(); return true;

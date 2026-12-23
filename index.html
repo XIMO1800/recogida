@@ -391,7 +391,7 @@ const API = 'https://script.google.com/macros/s/AKfycbx7uB5N55ZiEpH2EpCQBNsK-YI0
 const LS = 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v198 · 15/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v199 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -1796,6 +1796,17 @@ const c2Clave = () => 'rl_c2_' + R.dia;   // lo que se va metiendo, en esta tabl
 /** Un camión ya guardado, tal como se guardó: sus filas para la hoja de contadores */
 // Arrastres de una fila de contadores: hasta dos (arr… y arr2…), cada uno con su depósito, litros y posición (delante/detrás)
 function c2Arrs(r) { return ['', '2'].filter(k => r['arr' + k]).map(k => ({ k, dep: r['arr' + k + 'Dep'], l: r['arr' + k + 'L'], pos: r['arr' + k + 'Pos'] })); }
+/* MIRILLA (Joaquín, 23/12): lo que se ve en cada depósito frente a lo que suman los contadores. 100 l arriba o abajo es normal, desde
+   150 sospechoso, desde 200 hay que mirarlo. Jorge pone los arrastres a ojo («1.000»): si a un depósito le sobra y al otro no, se
+   propone el arrastre que deja a los dos igual. tot: {dep: litros} · mir: {dep: litros} · cortes: [{x, id, k, de, a, l, arr}] */
+function c2Reparto(tot, mir, cortes) {
+  const d = {}; Object.keys(mir).forEach(k => { if (mir[k] > 0 && tot[k] > 0) d[k] = mir[k] - tot[k]; });
+  let mejor = null; cortes.forEach(z => { if (d[z.de] == null || d[z.a] == null || z.arr < 200 || String(z.de) === String(z.a)) return;
+    const t = Math.round((d[z.a] - d[z.de]) / 20) * 10; if (Math.max(Math.abs(d[z.a]), Math.abs(d[z.de])) < 80 || Math.abs(t) < 50) return;
+    if (z.arr + t < 10 || z.l - t < 10 || Math.abs(t) > Math.max(300, z.arr * .5)) return;
+    if (!mejor || Math.abs(t) > Math.abs(mejor.t) || (Math.abs(t) === Math.abs(mejor.t) && z.arr > mejor.arr)) mejor = Object.assign({ t, nuevo: z.arr + t, dDe: d[z.de] + t, dA: d[z.a] - t }, z); });
+  return { d, mejor };
+}
 function c2ArrL(r) { return c2Arrs(r).reduce((a, z) => a + (Math.round(num(z.l) || 0)), 0); }
 function c2DeRecep(x) {
   const t = { f: {}, total: String(x.recep.total || '') };
@@ -1998,6 +2009,21 @@ function contadores2(v, u) {
       return `<div class="dep-card c2dc${C2.depSel === d.id ? ' c2dsel' : ''}" data-c2dp="${esc(d.id)}" style="cursor:pointer"><div class="c2dch"><b>Depósito ${esc(d.id)}</b>${tp ? `<b class="c2dtp">${esc(tp)}</b>` : ''}</div>
       <b class="num c2dtot">${fmt(z.l + z.agua + (z.resto || 0))}</b>
       ${z.l || z.agua || z.resto ? `<div class="c2dpt">${partes.map(([t, n]) => `<span><small>${t}</small><b>${fmt(n)}</b></span>`).join('')}</div>` : ''}<small class="muted c2dcap">${d.cap ? fmt(d.cap) + ' l' : ''}</small>${bandaEsp(z.esps)}</div>`; }).join(''); };
+  // Mirilla: solo oficina
+  const mirDatos = () => { const tot = {}, mir = {}, cortes = []; silos.forEach(d => { tot[d] = 0; });
+    st.orden.filter(id => !esAg(id)).forEach(id => { const x = todos.find(z => z.id === id); if (!x) return; filas(x).forEach(f => { const w = (st.t[id] || { f: {} }).f[f.id]; if (!w || !w.ord) return;
+      const l = Math.round(num(w.l) || 0); if (tot[w.dep] != null) tot[w.dep] += l;
+      c2Arrs(w).forEach(z => { const a = Math.round(num(z.l) || 0); if (tot[z.dep] != null) tot[z.dep] += a; cortes.push({ x: id, id: f.id, k: z.k, de: w.dep, a: z.dep, l, arr: a, quien: x.conductor }); }); }); });
+    st.orden.filter(esAg).forEach(id => Object.entries((AV[id] || { vals: {} }).vals).forEach(([d, l]) => { if (tot[d] != null) tot[d] += l; }));
+    (st.restos || []).forEach(z => { if (tot[z.dep] != null) tot[z.dep] += Math.round(num(z.l) || 0); });
+    ((R.parte || {}).mirilla || []).forEach(z => { mir[z.dep] = Math.round(num(z.l) || 0); });
+    return Object.assign({ tot, mir }, c2Reparto(tot, mir, cortes)); };
+  const mirDif = (M, d) => { const n = M.d[d]; if (n == null) return '&nbsp;'; const a = Math.abs(n); return `<b style="color:${a >= 200 ? 'var(--bad)' : a >= 150 ? 'var(--warn)' : 'var(--muted)'}">${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(a)}</b>`; };
+  const mirProp = M => { const z = M.mejor; if (!z) return ''; const sg = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+    return `<div class="${Math.max(Math.abs(M.d[z.a]), Math.abs(M.d[z.de])) >= 150 ? 'msg warn ' : ''}stack" style="gap:8px;margin:0"><span>Arrastre del <b>${esc(z.id)}</b> al depósito ${esc(z.a)}: puso <b>${fmt(z.arr)}</b>. Con <b>${fmt(z.nuevo)}</b> quedan ${sg(z.dDe)} en el ${esc(z.de)} y ${sg(z.dA)} en el ${esc(z.a)}.</span><button class="btn" id="c2mirOk" style="width:auto;min-height:40px;padding:4px 16px">Poner ${fmt(z.nuevo)}</button></div>`; };
+  const mirHtml = () => { if (!ofi) return ''; const M = mirDatos(), ds = silos.filter(d => M.tot[d] > 0 || M.mir[d] > 0); if (!ds.length) return '';
+    return `<div class="card stack"><span class="lbl">Mirilla · litros que se ven <span class="muted" id="c2mirE" style="font-weight:500"></span></span>
+      <div class="c2agd" style="--nd:${ds.length}">${ds.map(d => `<div><span class="tiny">Dep. ${esc(d)}</span><div class="unit c2l"><input inputmode="numeric" enterkeyhint="done" maxlength="5" data-c2mir="${esc(d)}" value="${M.mir[d] || ''}" placeholder="0"><span>L</span></div><span class="small" data-c2mird="${esc(d)}">${mirDif(M, d)}</span></div>`).join('')}</div><div id="c2mirP">${mirProp(M)}</div></div>`; };
   // Tocar un depósito: lo que ha entrado en él según la hoja, en orden (cada cisterna, sus arrastres y el agua)
   const depDet = dep => { const it = []; let nA2 = 0;
     st.orden.forEach(id => { if (esAg(id)) { nA2++; const l = (AV[id] || { vals: {} }).vals[dep] || 0; if (l) it.push({ c: `<span class="tank">AG${nA2}</span> <b>Agua de arrastre</b>`, q: '', l }); return; }
@@ -2011,7 +2037,7 @@ function contadores2(v, u) {
         : rst ? `<p style="margin:0"><b>Resto del día anterior: ${fmt(rst)} l</b></p>` : ''}
       <p class="small muted" style="margin:0">Lo que ha entrado ${R.esHoy === false ? 'ese día' : 'hoy'} según la hoja, en orden.</p>
       ${it.length ? `<div class="c2dl">${it.map(z => `<div class="c2di ${z.e ? bgEsp(z.e) : ''}"><span>${z.c}${z.q ? `<br><span class="small muted">${z.q}</span>` : ''}</span><b class="num">${fmt(z.l)}</b></div>`).join('')}</div>` : '<p class="muted" style="margin:0">Todavía no ha entrado nada.</p>'}</div>`; };
-  v.innerHTML = `${U.lsFallo ? '<div class="msg bad"><b>Este aparato no tiene sitio para guardar la hoja.</b> Lo que metes se manda al servidor a los pocos segundos: no recargues ni cierres hasta que arriba ponga «✓ enviado».</div>' : ''}${C2.conf ? `<div class="msg bad stack" style="gap:8px"><b>⚠ ${esc(C2.conf.por || 'Otro aparato')} ha enviado el parte${C2.conf.hora ? ' a las ' + esc(C2.conf.hora) : ''}, después de lo que tienes aquí.</b><span>Lo de aquí no se ha enviado, para no machacar lo suyo. Elige:</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2confHoja" style="width:auto;min-height:42px;padding:4px 16px">Coger lo de la hoja (lo último enviado)</button><button class="btn ghost" id="c2confMio" style="width:auto;min-height:42px;padding:4px 16px">Mandar lo de aquí (sustituye lo suyo)</button></div></div>` : ''}${ofi || cal ? `<div class="card stack" style="gap:8px">${diaNavHtml()}</div>` : R.esHoy === false ? `<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="c2hoy" style="width:auto;min-height:36px;padding:4px 14px">Ir a hoy</button>${editable ? '' : '<span class="small muted">Solo lectura: los días anteriores solo los cambian calidad u oficina.</span>'}</div>` : ''}<div class="card stack"><span class="lbl">Depósitos de leche · toca uno para ver qué ha entrado</span><div class="tally" id="c2deps">${depsHtml()}</div></div>${C2.depSel ? depDet(C2.depSel) : ''}
+  v.innerHTML = `${U.lsFallo ? '<div class="msg bad"><b>Este aparato no tiene sitio para guardar la hoja.</b> Lo que metes se manda al servidor a los pocos segundos: no recargues ni cierres hasta que arriba ponga «✓ enviado».</div>' : ''}${C2.conf ? `<div class="msg bad stack" style="gap:8px"><b>⚠ ${esc(C2.conf.por || 'Otro aparato')} ha enviado el parte${C2.conf.hora ? ' a las ' + esc(C2.conf.hora) : ''}, después de lo que tienes aquí.</b><span>Lo de aquí no se ha enviado, para no machacar lo suyo. Elige:</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2confHoja" style="width:auto;min-height:42px;padding:4px 16px">Coger lo de la hoja (lo último enviado)</button><button class="btn ghost" id="c2confMio" style="width:auto;min-height:42px;padding:4px 16px">Mandar lo de aquí (sustituye lo suyo)</button></div></div>` : ''}${ofi || cal ? `<div class="card stack" style="gap:8px">${diaNavHtml()}</div>` : R.esHoy === false ? `<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="c2hoy" style="width:auto;min-height:36px;padding:4px 14px">Ir a hoy</button>${editable ? '' : '<span class="small muted">Solo lectura: los días anteriores solo los cambian calidad u oficina.</span>'}</div>` : ''}<div class="card stack"><span class="lbl">Depósitos de leche · toca uno para ver qué ha entrado</span><div class="tally" id="c2deps">${depsHtml()}</div></div>${C2.depSel ? depDet(C2.depSel) : ''}${mirHtml()}
     ${hoja}
     ${enHoja.length ? `<button class="btn sec" id="c2agua" style="margin:2px 0 4px">+ Agua de arrastre${sinAgua ? ` (cierra ${sinAgua === 1 ? 'el último camión' : 'los ' + sinAgua + ' últimos camiones'})` : ''}</button>` : ''}
     ${enHoja.length && editable ? `<div class="card stack c2cierre"><button class="btn" id="c2cerrar">${(R.parte || {}).cerradoPor ? 'Volver a cerrar el parte' : 'Cerrar el parte del día'}</button>${(R.parte || {}).cerradoPor && PT.hAuto !== st.envH ? '<button class="btn ghost" id="c2desh">Deshacer mis cambios (dejarlo como estaba cerrado)</button>' : ''}
@@ -2037,6 +2063,14 @@ function contadores2(v, u) {
   enlDeps(); if ($('#c2detX')) $('#c2detX').onclick = () => { C2.depSel = null; contadores2(v, u); };
   if ($('#c2entera')) $('#c2entera').onclick = () => { C2.solo = null; contadores2(v, u); scrollTo(0, 0); };
   const pinta = () => { c2Escribir(); contadores2(v, u); };
+  const mirPinta = () => { if (!ofi || !$('#c2mirP')) return; const M = mirDatos(); v.querySelectorAll('[data-c2mird]').forEach(e => { e.innerHTML = mirDif(M, e.dataset.c2mird); }); $('#c2mirP').innerHTML = mirProp(M);
+    if ($('#c2mirOk')) $('#c2mirOk').onclick = () => { const z = mirDatos().mejor; if (!z) return; const w = st.t[z.x].f[z.id]; w.l = String(z.l - z.t); w['arr' + z.k + 'L'] = String(z.nuevo); pinta(); toast(`Arrastre del ${z.id}: ${fmt(z.nuevo)} l`); }; };
+  C2.mir = mirPinta; mirPinta();
+  v.querySelectorAll('[data-c2mir]').forEach(inp => { inp.oninput = () => { const d = inp.dataset.c2mir, n = +inp.value.replace(/\D/g, ''), pe = R.parte = R.parte || {}, dia = R.dia;
+    pe.mirilla = (pe.mirilla || []).filter(z => String(z.dep) !== d); if (n > 0) pe.mirilla.push({ dep: d, l: n }); mirPinta();
+    const e = $('#c2mirE'), manda = async () => { try { await api('guardarMirilla', { fecha: dia, mirilla: pe.mirilla }); if ($('#c2mirE')) $('#c2mirE').textContent = '· guardado'; }
+      catch (x) { if ($('#c2mirE')) $('#c2mirE').textContent = esRed(x) ? '· sin conexión, se reintenta' : '· no guardado: ' + x.message; if (esRed(x)) C2.tM = setTimeout(manda, 20000); } };
+    if (e) e.textContent = '· guardando…'; clearTimeout(C2.tM); C2.tM = setTimeout(manda, 1200); }; });
   // IMPRIMIR: «Registro litros contador», como la hoja de papel (lo que hay ahora en pantalla)
   if ($('#c2print')) $('#c2print').onclick = () => {
     const EP = { D: 'OVEJA D.O.', O: 'OVEJA', V: 'VACA', C: 'CABRA' }, logo = ($('.logo img') || {}).src || '', dif = n => n > 0 ? '+' + fmt(n) : n < 0 ? '−' + fmt(-n) : '0';
@@ -2172,7 +2206,7 @@ function contadores2(v, u) {
     else { r.arrPos = 'post'; r.arrDep = next && next.dep && next.dep !== r.dep ? next.dep : (mez ? mez.id : ''); }
     pinta(); });
   v.querySelectorAll('[data-c2arrpos]').forEach(b => b.onclick = () => { const [vid, cid, k] = b.dataset.c2arrpos.split('|'), r = st.t[vid].f[cid], c = 'arr' + (k || '') + 'Pos'; r[c] = r[c] === 'ant' ? 'post' : 'ant'; pinta(); });
-  const vivo = () => { pt(); const e = $('#barEnv'); if (e && U.view === 'vRecep' && R.modo === 'c2') { e.hidden = false; e.textContent = estCorto(); e.classList.toggle('mal', !!C2.err && PT.hAuto !== st.envH); } const dd = $('#c2deps'); if (dd && document.body.contains(dd)) { dd.innerHTML = depsHtml(); enlDeps(); } };   // estado del parte mientras se teclea
+  const vivo = () => { pt(); if (C2.mir) C2.mir(); const e = $('#barEnv'); if (e && U.view === 'vRecep' && R.modo === 'c2') { e.hidden = false; e.textContent = estCorto(); e.classList.toggle('mal', !!C2.err && PT.hAuto !== st.envH); } const dd = $('#c2deps'); if (dd && document.body.contains(dd)) { dd.innerHTML = depsHtml(); enlDeps(); } };   // estado del parte mientras se teclea
   C2.vivo = vivo;
   const sumaDe = vid => Object.values(st.t[vid].f).filter(z => z.ord).reduce((a, z) => a + (num(z.l) || 0) + c2ArrL(z), 0);
   v.querySelectorAll('[data-c2l]').forEach(inp => { inp.oninput = () => { const [vid, cid, campo] = inp.dataset.c2l.split('|'); st.t[vid].f[cid][campo] = inp.value.replace(/\D/g, ''); c2Escribir();

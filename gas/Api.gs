@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 29;
+const API_VERSION = 30;
 
 function doPost(e) {
   try {
@@ -24,7 +24,7 @@ function doPost(e) {
     const roles = roles_(cond);
     // Cada rol tiene sus acciones; quien tiene varios roles (p. ej. OFICINA y CALIDAD) tiene la suma. El login es el del rol principal.
     const POR_ROL = {
-      OFICINA: { login: loginOficina, litrosAnaliticas: litrosAnaliticas, ordenRecepCalidad: ordenRecepCalidad, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
+      OFICINA: { login: loginOficina, litrosAnaliticas: litrosAnaliticas, guardarMirilla: guardarMirilla, ordenRecepCalidad: ordenRecepCalidad, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
         anularRecepcion: anularRecepcion, rehacerFichero: rehacerFichero, guardarExterno: guardarExterno, borrarExterno: borrarExterno, guardarCamionExt: guardarCamionExt, borrarCamionExt: borrarCamionExt, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta, guardarMezcla: guardarMezcla },
       CALIDAD: { login: loginCalidad, litrosAnaliticas: litrosAnaliticas, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
       RECEPCION: { login: loginRecepcion, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, guardarParte: guardarParte, recepViajes: recepViajes, firmasDia: firmasDia, historicoContadores: historicoContadores, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad },
@@ -521,7 +521,9 @@ function litrosAnaliticas(req, c) {
   if (SS.getSheetByName('AGUA')) tabla_('AGUA').filas.forEach(function (r) { const f = dentro(r.FECHA), l = numES_(r.LITROS); if (f && l > 0) agua.push([f, String(r.DEPOSITO), l]); });
   const restos = [];   // RESTOS de PARTE_DIA: «deposito:litros:especie|…», lo que quedaba del día anterior
   if (SS.getSheetByName('PARTE_DIA')) tabla_('PARTE_DIA').filas.forEach(function (r) { const f = dentro(r.FECHA); if (f) String(r.RESTOS || '').split('|').forEach(function (z) { const x = z.split(':'), l = numES_(x[1]); if (l > 0) restos.push([f, x[0].trim(), l]); }); });
-  return { ok: true, rec: rec, dep: dep, agua: agua, restos: restos };
+  const mirilla = [];   // MIRILLA de PARTE_DIA: litros que se ven en cada depósito, con el mismo formato que RESTOS
+  if (SS.getSheetByName('PARTE_DIA')) tabla_('PARTE_DIA').filas.forEach(function (r) { const f = dentro(r.FECHA); if (f) String(r.MIRILLA || '').split('|').forEach(function (z) { const x = z.split(':'), l = numES_(x[1]); if (l > 0) mirilla.push([f, x[0].trim(), l]); }); });
+  return { ok: true, rec: rec, dep: dep, agua: agua, restos: restos, mirilla: mirilla };
 }
 function historicoViajes(req, c) {
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
@@ -799,7 +801,7 @@ const CAB_AGUA = ['FECHA', 'CODIGO', 'DEPOSITO', 'LITROS', 'DESDE_VIAJE', 'USUAR
 const CAB_RCAL = ['FECHA', 'HORA', 'VIAJE_ID', 'DECA_NUM', 'MATRICULA', 'CONDUCTOR', 'RUTA', 'ORDEN', 'ID', 'ESPECIE', 'N_COMP_CISTERNA', 'LITROS', 'DEPOSITOS',
   'TEMPERATURA', 'PH', 'DORNIC', 'VISUAL', 'LIMPIEZA_CISTERNA', 'LIMPIEZA_FILTRO', 'OBSERVACIONES', 'USUARIO', 'ALTA'];
 const CAB_MEZCLA = ['FECHA', 'VIAJE_ID', 'COMPARTIMENTO', 'MEZCLA', 'USUARIO', 'HORA'];
-const CAB_PARTE = ['FECHA', 'OBSERVACIONES', 'OBS_USUARIO', 'VERIFICADO_POR', 'HORA_VERIFICACION', 'CONTADORES_POR', 'CONTADORES_HORA', 'CONTADORES_ENVIO', 'CONTADORES_ENVIO_POR', 'CONTADORES_SELLO', 'RESTOS'];
+const CAB_PARTE = ['FECHA', 'OBSERVACIONES', 'OBS_USUARIO', 'VERIFICADO_POR', 'HORA_VERIFICACION', 'CONTADORES_POR', 'CONTADORES_HORA', 'CONTADORES_ENVIO', 'CONTADORES_ENVIO_POR', 'CONTADORES_SELLO', 'RESTOS', 'MIRILLA'];
 const CAB_VENTA = ['ID', 'FECHA', 'HORA', 'DEPOSITO', 'ESPECIE', 'LITROS', 'CLIENTE', 'USUARIO'];
 const CAB_RECEP_CAM = ['VIAJE_ID', 'FECHA', 'HORA', 'DECA_NUM', 'MATRICULA', 'CONDUCTOR', 'RUTA', 'TOTAL_CONTADOR', 'SUMA_PARCIALES', 'DIFERENCIA',
   'LIMPIEZA_CISTERNA', 'FILTRO', 'OBSERVACIONES', 'USUARIO', 'FICHERO', 'LITROS_CARTILLA', 'DIF_CARTILLA', 'LITROS_CISTERNA', 'DIF_CISTERNA'];
@@ -852,6 +854,19 @@ function parteDia_(fecha, obj) {
   const sh = hoja_('PARTE_DIA', CAB_PARTE), ya = tabla_('PARTE_DIA').filas.filter(function (r) { return r.FECHA === fecha; })[0];
   if (ya) actualizar_('PARTE_DIA', ya._fila, obj);
   else { const f = Object.assign({ FECHA: fecha }, obj); sh.getRange(sh.getLastRow() + 1, 1, 1, CAB_PARTE.length).setNumberFormat('@').setValues([CAB_PARTE.map(function (h) { return f[h] !== undefined ? String(f[h]) : ''; })]); }
+}
+/** Oficina: litros que se ven por la mirilla de cada depósito al acabar el día. Va aparte del parte: no toca su sello ni
+ *  rehace el fichero del programa. mirilla: [{dep, l}] con todos los depósitos del día (los que falten se borran). */
+function guardarMirilla(req, c) {
+  const fecha = String(req.fecha || ahora_('dd/MM/yyyy'));
+  if (!fechaNum_(fecha) || !Array.isArray(req.mirilla)) throw new Error('Faltan los datos de la mirilla.');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    hoja_('PARTE_DIA', CAB_PARTE); columnas_('PARTE_DIA', ['RESTOS'], 'CONTADORES_SELLO'); columnas_('PARTE_DIA', ['MIRILLA'], 'RESTOS');
+    parteDia_(fecha2_(fecha), { MIRILLA: req.mirilla.filter(function (z) { return String(z.dep || '').trim() && Math.round(Number(z.l) || 0) > 0; })
+      .map(function (z) { return String(z.dep).trim() + ':' + Math.round(Number(z.l)) + ':'; }).join('|') });
+  } finally { lock.releaseLock(); }
+  return { ok: true };
 }
 /** Calidad firma la verificación del parte de recepción de un día (equivale a la firma en verde). */
 function verificarDia(req, c) {
@@ -976,7 +991,7 @@ function recepViajes(req, c) {
   const pd = tabla_('PARTE_DIA').filas.filter(function (r) { return r.FECHA === fechas[0]; })[0] || {};
   const recepUs = esOficina_(c) ? tabla_(HOJA_US_()).filas.filter(function (r) { return String(r.ACTIVO).toUpperCase() !== 'NO' && esRecepcion_(r) && !esOficina_(r); }).map(function (r) { return String(r.NOMBRE); }) : [];
   return { ok: true, recepUs: recepUs, fecha: fechas[0], hoy: !otroDia, externos: externos, camionesExt: camionesExt_(), viajes: salida, depositos: depositos_(), hasta: ahora_('HH:mm'), calidad: calidad, compsCal: compsCal, camiones: camionesAct,
-    mezclas: mezclas, firmados: firmadosDia_(fechas[0]), parte: { obs: String(pd.OBSERVACIONES || ''), verificado: String(pd.VERIFICADO_POR || ''), horaVerif: String(pd.HORA_VERIFICACION || ''), cerradoPor: String(pd.CONTADORES_POR || ''), horaCierre: String(pd.CONTADORES_HORA || ''), envio: String(pd.CONTADORES_ENVIO || ''), envioPor: String(pd.CONTADORES_ENVIO_POR || ''), sello: String(pd.CONTADORES_SELLO || ''), restos: restos_(pd.RESTOS) },
+    mezclas: mezclas, firmados: firmadosDia_(fechas[0]), parte: { obs: String(pd.OBSERVACIONES || ''), verificado: String(pd.VERIFICADO_POR || ''), horaVerif: String(pd.HORA_VERIFICACION || ''), cerradoPor: String(pd.CONTADORES_POR || ''), horaCierre: String(pd.CONTADORES_HORA || ''), envio: String(pd.CONTADORES_ENVIO || ''), envioPor: String(pd.CONTADORES_ENVIO_POR || ''), sello: String(pd.CONTADORES_SELLO || ''), restos: restos_(pd.RESTOS), mirilla: restos_(pd.MIRILLA) },
     ventas: tabla_('VENTAS_LECHE').filas.filter(function (r) { return r.FECHA === fechas[0]; }).map(function (r) { return { id: r.ID, dep: String(r.DEPOSITO), esp: String(r.ESPECIE), l: numES_(r.LITROS), cliente: String(r.CLIENTE), hora: String(r.HORA), usuario: String(r.USUARIO) }; }),
     aguaDef: { arranque: Number(cfg.AGUA_ARRANQUE) || 70, final: Number(cfg.AGUA_FINAL) || 70 },
     aguaHoy: tabla_('AGUA').filas.filter(function (r) { return r.FECHA === fechas[0]; })
@@ -1618,7 +1633,7 @@ function tabla_(nombre) {
 function buscar_(hoja, col, valor) {
   return tabla_(hoja).filas.filter(function (r) { return String(r[col]) === String(valor); })[0] || null;
 }
-const COLS_TEXTO = ['RUTAS', 'RUTA', 'PREFIJO_DESTINO', 'CAMION_ID', 'CAMION_HABITUAL', 'MATRICULA', 'CODIGO', 'ORDEN', 'MUESTRA', 'LETRA_Q', 'CODIGO_LETRA_Q', 'DECA_NUM', 'LETRA', 'DESTINO', 'DESTINO_2', 'DESTINO_3'];
+const COLS_TEXTO = ['RUTAS', 'RUTA', 'PREFIJO_DESTINO', 'CAMION_ID', 'CAMION_HABITUAL', 'MATRICULA', 'CODIGO', 'ORDEN', 'MUESTRA', 'LETRA_Q', 'CODIGO_LETRA_Q', 'DECA_NUM', 'LETRA', 'DESTINO', 'DESTINO_2', 'DESTINO_3', 'MIRILLA'];
 /** Añade columnas que falten (en hojas creadas con una versión anterior), detrás de 'despues'. */
 function columnas_(hoja, cols, despues) {
   const sh = SS.getSheetByName(hoja);

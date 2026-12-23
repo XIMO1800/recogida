@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 27;
+const API_VERSION = 28;
 
 function doPost(e) {
   try {
@@ -24,9 +24,9 @@ function doPost(e) {
     const roles = roles_(cond);
     // Cada rol tiene sus acciones; quien tiene varios roles (p. ej. OFICINA y CALIDAD) tiene la suma. El login es el del rol principal.
     const POR_ROL = {
-      OFICINA: { login: loginOficina, ordenRecepCalidad: ordenRecepCalidad, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
+      OFICINA: { login: loginOficina, litrosAnaliticas: litrosAnaliticas, ordenRecepCalidad: ordenRecepCalidad, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
         anularRecepcion: anularRecepcion, rehacerFichero: rehacerFichero, guardarExterno: guardarExterno, borrarExterno: borrarExterno, guardarCamionExt: guardarCamionExt, borrarCamionExt: borrarCamionExt, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta, guardarMezcla: guardarMezcla },
-      CALIDAD: { login: loginCalidad, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
+      CALIDAD: { login: loginCalidad, litrosAnaliticas: litrosAnaliticas, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
       RECEPCION: { login: loginRecepcion, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, guardarParte: guardarParte, recepViajes: recepViajes, firmasDia: firmasDia, historicoContadores: historicoContadores, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad },
       CONDUCTOR: { login: login, iniciarViaje: iniciarViaje, guardar: guardar, trasvase: trasvase, cerrarViaje: cerrarViaje, historial: historial, anularViaje: anularViaje, retomarViaje: retomarViaje }
     };
@@ -509,6 +509,17 @@ function historicoContadores(req, c) {
   lista.sort(function (a, b) { return (b.f - a.f) || (a.hora < b.hora ? -1 : a.hora > b.hora ? 1 : a.i - b.i); });
   const agua = {}; tabla_('AGUA').filas.forEach(function (a) { if (!dentro(a.FECHA)) return; const k = String(a.FECHA); (agua[k] = agua[k] || []).push({ cod: String(a.CODIGO), dep: String(a.DEPOSITO), l: numES_(a.LITROS) }); });
   return { ok: true, registros: lista, agua: agua };
+}
+/** Para «Analíticas de leche» de TraceQueso Oficina: litros por ganadero y destino, lo que fue a cada depósito y el agua, en
+ *  listas cortas. Solo lectura.  rec: [fecha, ruta, codigo, especie, d1, l1, d2, l2, d3, l3] · dep: [fecha, comp, especie, dep, litros] */
+function litrosAnaliticas(req, c) {
+  const d = fechaNum_(req.desde) || 0, dentro = function (x) { const f = fechaNum_(x); return f && f >= d ? String(f) : ''; };
+  const rec = [], dep = [], agua = [];
+  tabla_('RECOGIDAS').filas.forEach(function (r) { const f = dentro(r.FECHA); if (!f || String(r.NO_RECOGIDO) === 'SI') return;
+    rec.push([f, String(r.RUTA), String(r.CODIGO), String(r.ESPECIE), String(r.DESTINO || ''), numES_(r.LITROS_DESTINO), String(r.DESTINO_2 || ''), numES_(r.LITROS_DESTINO_2), String(r.DESTINO_3 || ''), numES_(r.LITROS_DESTINO_3)]); });
+  if (SS.getSheetByName('RECEPCIONES')) tabla_('RECEPCIONES').filas.forEach(function (r) { const f = dentro(r.FECHA), l = numES_(r.LITROS_DEPOSITO); if (f && l > 0) dep.push([f, String(r.COMPARTIMENTO), String(r.ESPECIE), String(r.DEPOSITO), l]); });
+  if (SS.getSheetByName('AGUA')) tabla_('AGUA').filas.forEach(function (r) { const f = dentro(r.FECHA), l = numES_(r.LITROS); if (f && l > 0) agua.push([f, String(r.DEPOSITO), l]); });
+  return { ok: true, rec: rec, dep: dep, agua: agua };
 }
 function historicoViajes(req, c) {
   const hoy = new Date(); hoy.setHours(0, 0, 0, 0);

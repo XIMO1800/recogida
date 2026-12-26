@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 32;
+const API_VERSION = 33;
 
 function doPost(e) {
   try {
@@ -898,8 +898,8 @@ function parteDia_(fecha, obj) {
   if (ya) actualizar_('PARTE_DIA', ya._fila, obj);
   else { const f = Object.assign({ FECHA: fecha }, obj); sh.getRange(sh.getLastRow() + 1, 1, 1, CAB_PARTE.length).setNumberFormat('@').setValues([CAB_PARTE.map(function (h) { return f[h] !== undefined ? String(f[h]) : ''; })]); }
 }
-/** Oficina: litros que se ven por la mirilla de cada depósito al acabar el día. Va aparte del parte: no toca su sello ni
- *  rehace el fichero del programa. mirilla: [{dep, l}] con todos los depósitos del día (los que falten se borran). */
+/** Oficina: litros que se ven por la mirilla de cada depósito al acabar el día. Va aparte del parte: no toca su sello, pero
+ *  rehace el fichero D del día, que lleva esos litros en las líneas REAL. mirilla: [{dep, l}] con todos los depósitos del día. */
 function guardarMirilla(req, c) {
   const fecha = String(req.fecha || ahora_('dd/MM/yyyy'));
   if (!fechaNum_(fecha) || !Array.isArray(req.mirilla)) throw new Error('Faltan los datos de la mirilla.');
@@ -909,7 +909,8 @@ function guardarMirilla(req, c) {
     parteDia_(fecha2_(fecha), { MIRILLA: req.mirilla.filter(function (z) { return String(z.dep || '').trim() && Math.round(Number(z.l) || 0) > 0; })
       .map(function (z) { return String(z.dep).trim() + ':' + Math.round(Number(z.l)) + ':'; }).join('|') });
   } finally { lock.releaseLock(); }
-  return { ok: true };
+  let fichero = ''; try { fichero = exportarDia_(fecha2_(fecha)); } catch (e) {}   // las líneas REAL van en el D
+  return { ok: true, fichero: fichero };
 }
 /** Calidad firma la verificación del parte de recepción de un día (equivale a la firma en verde). */
 function verificarDia(req, c) {
@@ -1576,12 +1577,24 @@ function exportarDia_(fecha) {
   hoja_('AGUA', CAB_AGUA);
   lineas = lineas.concat(lineasAgua_(tabla_('AGUA').filas.filter(function (a) { return String(a.FECHA) === String(fecha); })
     .map(function (a) { return { cod: String(a.CODIGO), dep: String(a.DEPOSITO), l: a.LITROS }; }), fecha));
+  lineas = lineas.concat(lineasRealResto_(fecha));
   if (!lineas.length) lineas = [[fecha, '', 0, 'ANULADA', '', 0, '', '', '', '', '', '', '', '', '', '', '', ''].join(';')];
   const carpeta = DriveApp.getFolderById(cfg.CARPETA_EXPORTACION_ID);
   escribirD_(carpeta, nombre, lineas.join('\r\n') + '\r\n');
   // Quita el fichero con el nombre corto que se usó el 07/10/2026 (D261007.TXT), que la copia al servidor no recoge
   const corto = carpeta.getFilesByName(nombre.replace('0.TXT', '.TXT')); while (corto.hasNext()) corto.next().setTrashed(true);
   return nombre;
+}
+/** Líneas REAL (litros que se ven en cada depósito al acabar el día, de MIRILLA) y RESTO (leche del día anterior que no se
+ *  fabricó, de RESTOS), al final del fichero D, con las 18 columnas como el agua. Una por depósito y solo si hay dato.
+ *  Acordado con Bernardo (26/12/2026): fecha;T;0;REAL;;litros;dep;litros;;;;;;;;;; */
+function lineasRealResto_(fecha) {
+  if (!SS.getSheetByName('PARTE_DIA')) return [];
+  const n = fechaNum_(fecha), p = tabla_('PARTE_DIA').filas.filter(function (r) { return fechaNum_(r.FECHA) === n; })[0];
+  if (!p) return [];
+  const lin = function (tipo, t) { return restos_(t).map(function (z) { const d = String(z.dep).replace(/^S/i, ''), l = Math.round(z.l);
+    return [fecha, 'T', 0, tipo, '', l, d, l, '', '', '', '', '', '', '', '', '', ''].join(';'); }); };
+  return lin('REAL', p.MIRILLA).concat(lin('RESTO', p.RESTOS));
 }
 /** Líneas del agua: una por código (AG1/AG2) con hasta 3 depósitos. */
 function lineasAgua_(filas, fecha) {

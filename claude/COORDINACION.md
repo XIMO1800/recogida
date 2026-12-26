@@ -5,11 +5,12 @@ Dos conversaciones trabajan sobre este repositorio. Antes de subir nada, descarg
 ## RECOGIDA (dueña de la app de recogida)
 - Todo lo que toque la app: Contadores, Recepción, restos, litros reales, viajes.
 - Los ficheros R y D para el programa de Bernardo se tocan **solo** aquí.
-- REAL y RESTO **no** se añaden al fichero D hasta que Bernardo confirme el formato y diga que lo tiene listo
-  (si llegan antes, su importación puede dar error). Propuesta enviada: al final del D, 18 columnas, como el agua:
+- REAL y RESTO **ya van en el fichero D** desde el 26/12/2026 (API 33), cuando Bernardo instaló su lectura.
+  Al final del D, 18 columnas, como el agua (función lineasRealResto_):
   `dd/mm/aaaa;T;0;REAL;;litros;dep;litros;;;;;;;;;;` y `dd/mm/aaaa;T;0;RESTO;;litros;dep;litros;;;;;;;;;;`
 - Respuestas de Bernardo (24/12): el resto va con la fecha del día en que se usa (el parte de ese día);
-  importar varias veces machaca lo anterior; formato: pendiente de confirmar.
+  importar varias veces machaca lo anterior; formato: aceptado tal cual.
+- El D se rehace al guardar el parte (restos) y al guardar los litros reales (guardarMirilla).
 
 ## ANALÍTICAS (oficina.html, repositorio tracequeso)
 Lee los datos con la acción `litrosAnaliticas` de `gas/Api.gs`. **No cambiar sin avisar a Joaquín** para que

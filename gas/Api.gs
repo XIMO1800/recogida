@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 33;
+const API_VERSION = 34;
 
 function doPost(e) {
   try {
@@ -37,8 +37,7 @@ function doPost(e) {
     // Firma de la recepción: en la pantalla compartida de fábrica cada persona firma con su PIN al guardar
     let quien = cond;
     if (req.firma && /^(guardarRecepcion|anularRecepcion|guardarAgua|guardarRecepCalidad)$/.test(req.accion)) {
-      quien = tabla_(HOJA_US_()).filas.filter(function (r) { return String(r.PIN).trim() === String(req.firma).trim() && String(r.ACTIVO).toUpperCase() !== 'NO' && (esRecepcion_(r) || esOficina_(r)); })[0];
-      if (!quien) throw new Error('PIN de firma incorrecto: no es de nadie de recepción.');
+      quien = firmante_(req.firma, cond);
     }
     // Oficina pasando el papel de otra persona de recepción (p. ej. un día atrasado): queda a nombre de esa persona
     const ACC_POR = /^(guardarParte|guardarRecepcion|anularRecepcion|guardarAgua|guardarRecepCalidad|borrarRecepCalidad|guardarVenta|borrarVenta|guardarObsDia|guardarMezcla)$/;
@@ -1733,19 +1732,85 @@ function actualizar_(hoja, fila, obj) {
   Object.keys(obj).forEach(function (k) { const j = cab.indexOf(k); if (j >= 0) sh.getRange(fila, j + 1).setValue(obj[k]); });
 }
 function cfg_() { const o = {}; tabla_('CONFIG').filas.forEach(function (r) { o[r.CLAVE] = r.VALOR; }); return o; }
-/** PIN: tras 5 intentos fallidos desde el mismo móvil, 15 minutos bloqueado. */
+/* ───────────── PIN: límite de intentos ─────────────
+ * Cada aparato: 5 PIN distintos equivocados en el mismo cuarto de hora → ese aparato espera al siguiente.
+ * El identificador lo manda el propio aparato y se puede inventar, así que además hay un límite común para los aparatos que
+ * NUNCA han entrado con un PIN bueno: 15 por cuarto de hora y 50 al día entre todos. Los que ya han entrado alguna vez
+ * (móviles de los conductores, tablet, oficina) no cuentan ahí ni se quedan fuera por lo que hagan otros.
+ * Repetir el mismo PIN equivocado no suma: no sirve para adivinar, y así un aparato con el PIN viejo no bloquea a nadie.
+ * Si un aparato nuevo se queda fuera y corre prisa: ejecutar desbloquearPin() en el editor. */
+const PIN_MAX_APARATO = 5, PIN_MAX_NUEVOS = 15, PIN_MAX_NUEVOS_DIA = 50, PIN_APARATOS_MAX = 150;
+function cuarto_() { return Math.floor(Date.now() / 900000); }
+function huella_(s) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8)).slice(0, 16);
+}
+function sumaFallo_(clave) { const cache = CacheService.getScriptCache(); cache.put(clave, String(Number(cache.get(clave) || 0) + 1), 900); }
+/** Los contadores se suman de uno en uno, para que muchos intentos a la vez no cuenten como uno solo. */
+function conCandado_(fn) {
+  const lock = LockService.getScriptLock(), mio = lock.tryLock(5000);
+  try { return fn(); } finally { if (mio) lock.releaseLock(); }
+}
+/** Solo valen los identificadores al azar que crea la app («D…»); los fijos, como OFICINA, los puede poner cualquiera. */
+function aparatosConocidos_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('PIN_APARATOS') || '{}'); } catch (e) { return {}; } }
+function aparatoConocido_(dev, h) {
+  if (!/^D[a-z0-9]{10,40}$/.test(dev)) return false;
+  return !!CacheService.getScriptCache().get('apto_' + h) || !!aparatosConocidos_()[h];
+}
+function recordarAparato_(dev, h) {
+  const cache = CacheService.getScriptCache();
+  if (!/^D[a-z0-9]{10,40}$/.test(dev) || cache.get('apto_' + h)) return;
+  conCandado_(function () {
+    const o = aparatosConocidos_(), hoy = Math.floor(Date.now() / 864e5);
+    if (!o[h] || hoy - o[h] >= 7) {
+      o[h] = hoy;
+      const ks = Object.keys(o).sort(function (a, b) { return o[b] - o[a]; });
+      ks.slice(PIN_APARATOS_MAX).forEach(function (x) { delete o[x]; });
+      PropertiesService.getScriptProperties().setProperty('PIN_APARATOS', JSON.stringify(o));
+    }
+  });
+  cache.put('apto_' + h, '1', 21600);
+}
+function fallosNuevosHoy_() {
+  const v = String(PropertiesService.getScriptProperties().getProperty('PIN_FALLOS_DIA') || '').split('|');
+  return v[0] === ahora_('yyyyMMdd') ? Number(v[1]) || 0 : 0;
+}
 function auth_(pin, dev) {
   pin = String(pin || '').trim();
   if (!pin) throw new Error('Falta el PIN');
-  const cache = CacheService.getScriptCache(), k = dev ? 'fallos_' + String(dev).slice(0, 60) : null;
-  const fallos = k ? Number(cache.get(k) || 0) : 0;
-  if (fallos >= 5) throw new Error('Demasiados intentos con un PIN incorrecto. Espera 15 minutos o llama a la oficina.');
+  dev = String(dev || 'SIN_ID').slice(0, 60);
+  const cache = CacheService.getScriptCache(), h = huella_(dev), q = cuarto_();
+  const kAp = 'fallosA_' + q + '_' + h, kNuevos = 'fallosN_' + q, conocido = aparatoConocido_(dev, h);
+  if (Number(cache.get(kAp) || 0) >= PIN_MAX_APARATO) throw new Error('Demasiados intentos con un PIN incorrecto. Espera 15 minutos o llama a la oficina.');
+  if (!conocido && (Number(cache.get(kNuevos) || 0) >= PIN_MAX_NUEVOS || fallosNuevosHoy_() >= PIN_MAX_NUEVOS_DIA))
+    throw new Error('Demasiados intentos fallidos desde aparatos nuevos. Espera un rato o llama a la oficina.');
   const c = tabla_(HOJA_US_()).filas.filter(function (r) {
     return String(r.PIN).trim() === pin && String(r.ACTIVO).toUpperCase() !== 'NO';
   })[0];
-  if (!c) { if (k) cache.put(k, String(fallos + 1), 900); throw new Error('PIN incorrecto'); }
-  if (fallos) cache.remove(k);
+  if (!c) {
+    conCandado_(function () {
+      const kPin = 'pinMal_' + q + '_' + huella_(pin);
+      if (cache.get(kPin)) return;
+      cache.put(kPin, '1', 900);
+      sumaFallo_(kAp);
+      if (!conocido) { const n = fallosNuevosHoy_() + 1; sumaFallo_(kNuevos); PropertiesService.getScriptProperties().setProperty('PIN_FALLOS_DIA', ahora_('yyyyMMdd') + '|' + n); }
+    });
+    throw new Error('PIN incorrecto');
+  }
+  try { recordarAparato_(dev, h); } catch (e) { /* no se ha podido apuntar el aparato: entra igual */ }
   return c;
+}
+/** PIN de firma: 5 equivocados en el mismo cuarto de hora por la persona que ha entrado, use el aparato que use. */
+function firmante_(firma, cond) {
+  const k = 'fallosF_' + cuarto_() + '_' + huella_(cond.CONDUCTOR_ID);
+  if (Number(CacheService.getScriptCache().get(k) || 0) >= PIN_MAX_APARATO) throw new Error('Demasiados intentos con un PIN de firma incorrecto. Espera 15 minutos.');
+  const p = tabla_(HOJA_US_()).filas.filter(function (r) { return String(r.PIN).trim() === String(firma).trim() && String(r.ACTIVO).toUpperCase() !== 'NO' && (esRecepcion_(r) || esOficina_(r)); })[0];
+  if (!p) { conCandado_(function () { sumaFallo_(k); }); throw new Error('PIN de firma incorrecto: no es de nadie de recepción.'); }
+  return p;
+}
+/** Para la oficina: quita el bloqueo de los aparatos nuevos (ejecutar en el editor de Apps Script). */
+function desbloquearPin() {
+  PropertiesService.getScriptProperties().deleteProperty('PIN_FALLOS_DIA');
+  CacheService.getScriptCache().remove('fallosN_' + cuarto_());
 }
 /** Hoja de usuarios: USUARIOS si existe (nueva), si no CONDUCTORES (la de siempre). Mismas columnas. */
 function HOJA_US_() { return SS.getSheetByName('USUARIOS') ? 'USUARIOS' : 'CONDUCTORES'; }

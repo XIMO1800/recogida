@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 34;
+const API_VERSION = 35;
 
 function doPost(e) {
   try {
@@ -25,7 +25,7 @@ function doPost(e) {
     // Cada rol tiene sus acciones; quien tiene varios roles (p. ej. OFICINA y CALIDAD) tiene la suma. El login es el del rol principal.
     const POR_ROL = {
       OFICINA: { login: loginOficina, litrosAnaliticas: litrosAnaliticas, avisarGanadero: avisarGanadero, quitarAvisoGan: quitarAvisoGan, guardarMirilla: guardarMirilla, ordenRecepCalidad: ordenRecepCalidad, juntarViajes: juntarViajes, firmar: firmar, guardarParte: guardarParte, oficinaViajes: oficinaViajes, historicoViajes: historicoViajes, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, corregir: corregir, recepViajes: recepViajes, firmasDia: firmasDia, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad,
-        anularRecepcion: anularRecepcion, rehacerFichero: rehacerFichero, guardarExterno: guardarExterno, borrarExterno: borrarExterno, guardarCamionExt: guardarCamionExt, borrarCamionExt: borrarCamionExt, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta, guardarMezcla: guardarMezcla },
+        anularRecepcion: anularRecepcion, rehacerFichero: rehacerFichero, anularViajeOficina: anularViajeOficina, guardarExterno: guardarExterno, borrarExterno: borrarExterno, guardarCamionExt: guardarCamionExt, borrarCamionExt: borrarCamionExt, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta, guardarMezcla: guardarMezcla },
       CALIDAD: { login: loginCalidad, litrosAnaliticas: litrosAnaliticas, avisarGanadero: avisarGanadero, quitarAvisoGan: quitarAvisoGan, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, recepViajes: recepViajes, firmasDia: firmasDia, historicoCalidad: historicoCalidad, historicoContadores: historicoContadores, guardarMezcla: guardarMezcla, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad, verificarDia: verificarDia, guardarParte: guardarParte, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarObsDia: guardarObsDia, guardarVenta: guardarVenta, borrarVenta: borrarVenta },
       RECEPCION: { login: loginRecepcion, ordenRecepCalidad: ordenRecepCalidad, firmar: firmar, guardarParte: guardarParte, recepViajes: recepViajes, firmasDia: firmasDia, historicoContadores: historicoContadores, guardarRecepcion: guardarRecepcion, guardarAgua: guardarAgua, anularRecepcion: anularRecepcion, guardarRecepCalidad: guardarRecepCalidad, borrarRecepCalidad: borrarRecepCalidad },
       CONDUCTOR: { login: login, iniciarViaje: iniciarViaje, guardar: guardar, trasvase: trasvase, cerrarViaje: cerrarViaje, historial: historial, anularViaje: anularViaje, retomarViaje: retomarViaje }
@@ -684,11 +684,31 @@ function anularViaje(req, c) {
     if (String(v.ESTADO).indexOf('EN CURSO') !== 0) throw new Error('Este viaje ya está cerrado: no se puede anular.');
     const n = tabla_('RECOGIDAS').filas.filter(function (r) { return r.VIAJE_ID === v.VIAJE_ID; }).length;
     if (n) throw new Error('Este viaje ya tiene ganaderos apuntados: no se puede anular. Termínalo o avisa a la oficina.');
-    actualizar_('VIAJES', v._fila, { ESTADO: 'ANULADO', HORA_FIN: ahora_('HH:mm'), LITROS_REALES: 0, PESO_REAL_KG: 0, EXPORTADO: 'NO' });
-    try {
-      const m = String(v.DECA_URL).match(/id=([\w-]+)/);
-      if (m) { const f = DriveApp.getFileById(m[1]); f.setName('ANULADO - ' + f.getName()); }
-    } catch (e) {}
+    marcarAnulado_(v);
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
+function marcarAnulado_(v) {
+  actualizar_('VIAJES', v._fila, { ESTADO: 'ANULADO', HORA_FIN: ahora_('HH:mm'), LITROS_REALES: 0, PESO_REAL_KG: 0, EXPORTADO: 'NO' });
+  try {
+    const m = String(v.DECA_URL).match(/id=([\w-]+)/);
+    if (m) { const f = DriveApp.getFileById(m[1]); f.setName('ANULADO - ' + f.getName()); }
+  } catch (e) {}
+}
+/** Oficina: anula un viaje que se quedó abierto y vacío (el conductor lo abrió, le falló el móvil y empezó otro). Queda en CAMBIOS.
+ *  Si el móvil del conductor aún lo tuviera y mandara recogidas, se guardan en él y al cerrarlo vuelve a contar como CERRADO. */
+function anularViajeOficina(req, c) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const viajes = tabla_('VIAJES').filas, v = viajes.filter(function (x) { return x.VIAJE_ID === String(req.viajeId || ''); })[0];
+    if (!v) throw new Error('Viaje no encontrado.');
+    if (String(v.ESTADO).indexOf('ANULADO') === 0) return { ok: true };
+    if (String(v.ESTADO).indexOf('EN CURSO') !== 0) throw new Error('Este viaje ya está cerrado: no se puede anular.');
+    if (cadena_(v.VIAJE_ID, viajes).ids.length > 1) throw new Error('Este viaje sigue a otro por un trasvase: no se puede anular.');
+    if (tabla_('RECOGIDAS').filas.some(function (r) { return r.VIAJE_ID === v.VIAJE_ID; })) throw new Error('Este viaje ya tiene ganaderos apuntados: no se puede anular.');
+    marcarAnulado_(v);
+    hoja_('CAMBIOS', ['FECHA_HORA', 'USUARIO', 'VIAJE_ID', 'DECA_NUM', 'FECHA_VIAJE', 'REC_ID', 'CODIGO', 'CAMPO', 'ANTES', 'DESPUES', 'MOTIVO'])
+      .appendRow([ahora_('dd/MM/yyyy HH:mm'), String(c.NOMBRE), v.VIAJE_ID, v.DECA_NUM, v.FECHA, '', '', 'ESTADO', v.ESTADO, 'ANULADO', 'Viaje abierto y vacío, anulado desde Oficina']);
     return { ok: true };
   } finally { lock.releaseLock(); }
 }

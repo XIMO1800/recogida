@@ -394,7 +394,7 @@ const DIA = (m => m ? m[3] + '/' + m[2] + '/' + m[1] : '')(/[?&]dia=(\d{4})(\d\d
 const LS = DIA ? 'rl_estado_dia' : 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v209 · 23/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v210 · 26/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -1333,7 +1333,7 @@ function ofiEsc(v) {
   const enCurso = O.viajes.filter(x => /CURSO/.test(x.estado)), dias = {};
   O.viajes.filter(x => !/CURSO/.test(x.estado)).forEach(x => (dias[x.fecha] = dias[x.fecha] || []).push(x));
   const fila = x => `<button class="vrow${x.id === U.ofiSel ? ' on' : ''}" data-v="${esc(x.id)}"><span><b>${esc(x.nombre)}</b> · ruta ${rutasTxt(x)}
-      <small><span class="mono">${esc(x.matricula)}</span> · ${esc(x.ini)}${x.fin ? '–' + esc(x.fin) : ''}${x.recs.some(r => r.cor) ? ' · corregido' : ''}</small></span>
+      <small>${fechaAbierto(x)}<span class="mono">${esc(x.matricula)}</span> · ${esc(x.ini)}${x.fin ? '–' + esc(x.fin) : ''}${x.recs.some(r => r.cor) ? ' · corregido' : ''}</small></span>
     <span class="num"><b>${fmt(tot(x))} l</b>${/CURSO/.test(x.estado) ? '<small><span class="badge">en curso</span></small>' : ''}</span></button>`;
   const x = O.viajes.find(y => y.id === U.ofiSel), selExt = null;
   v.innerHTML = `${O.off ? `<div class="msg warn">Sin conexión: datos de las ${esc(O.hasta)}.</div>` : ''}
@@ -1458,6 +1458,15 @@ document.addEventListener('click', async e => { const b = e.target.closest && e.
   if (!confirm2(b)) return; const [a, c] = b.dataset.juntar.split('|'); ocupado(b, 'Juntando…');
   try { const r = await api('juntarViajes', { a, b: c }); libre(b); toast(`Juntados: ${r.recogidasMovidas} recogidas pasadas · ${fmt(r.litros)} l en un solo viaje`); U.ofiSel = r.viaje; U.ofiV = null; oficina(); }
   catch (x) { libre(b); toast(esRed(x) ? 'Sin conexión: no se ha juntado.' : x.message); } });
+// Oficina: un viaje abierto otro día lleva su fecha a la vista, y si está vacío (se quedó colgado) se puede anular
+const deOtroDia = x => /CURSO/.test(x.estado) && x.fecha !== hoyTxt();
+const fechaAbierto = x => deOtroDia(x) ? `<b style="color:var(--bad)">abierto el ${esc(diaTxt(x.fecha).toLowerCase())}</b> · ` : '';
+const anularVacio = x => !/^EN CURSO/.test(x.estado) || /trasvase/i.test(x.estado) || x.recs.length ? '' : `<div class="msg warn">${deOtroDia(x) ? 'Este viaje se quedó abierto otro día y no tiene ningún ganadero apuntado.' : '<b>Este viaje es de hoy.</b> Puede que el conductor esté en ruta sin cobertura: pregúntale antes de anularlo.'}</div>
+      <button class="btn ghost" data-anulvac="${esc(x.id)}" style="color:var(--bad);border-color:var(--bad)">Anular este viaje vacío</button>`;
+document.addEventListener('click', async e => { const b = e.target.closest && e.target.closest('[data-anulvac]'); if (!b || b.disabled || U.ocupado) return;
+  if (!confirm2(b)) return; ocupado(b, 'Anulando…');
+  try { await api('anularViajeOficina', { viajeId: b.dataset.anulvac }); libre(b); toast('Viaje anulado'); U.ofiSel = null; U.ofiV = null; oficina(); }
+  catch (x) { libre(b); toast(esRed(x) ? 'Sin conexión: no se ha anulado.' : x.message); } });
 function ofiDetalle(x) {
   const cerrado = !/CURSO/.test(x.estado), k = totDia([x]);
   const ult = x.recs.filter(r => r.hora && r.lat).sort((a, b) => a.hora < b.hora ? 1 : -1)[0];
@@ -1468,7 +1477,7 @@ function ofiDetalle(x) {
       <p class="small muted" style="margin:0">${esc(diaTxt(x.fecha))} · DeCA <span class="mono">${esc(x.deca)}</span> · <span class="mono">${esc(x.matricula)}</span> · ${esc(x.ini)}${x.fin ? '–' + esc(x.fin) : ''}${cerrado ? '' : ' · <b>en curso</b>'}${x.exportado && x.exportado !== 'NO' ? ' · fichero <span class="mono">' + esc(x.exportado) + '</span>' : ''}</p>
       <div class="kpis"><div class="kpi"><span>Total</span><b>${fmt(k.total)} l</b></div><div class="kpi"><span>Ganaderos</span><b>${k.n}${x.falta.length ? `<small class="muted" style="font-size:15px"> · faltan ${x.falta.length}</small>` : ''}</b></div>
         ${Object.keys(k.t).sort((a, b) => ordC(a) - ordC(b) || (a < b ? -1 : 1)).map(c => `<div class="kpi ${bgId(c)}" style="border-left:5px solid var(--cs)"><span>${esc(c)}</span><b>${fmt(k.t[c])}</b></div>`).join('')}</div>
-      <p class="small muted" style="margin:0">${cerrado ? 'Pulsa en una fila para corregirla. Cada cambio queda registrado con tu nombre y rehace el fichero para el programa.' : 'Viaje en curso: solo consulta. Se podrá corregir cuando esté cerrado.'}</p></div>
+      <p class="small muted" style="margin:0">${cerrado ? 'Pulsa en una fila para corregirla. Cada cambio queda registrado con tu nombre y rehace el fichero para el programa.' : 'Viaje en curso: solo consulta. Se podrá corregir cuando esté cerrado.'}</p>${anularVacio(x)}</div>
     <div class="card" style="padding:0;overflow:visible"><table class="dt"><thead><tr><th>Ruta/orden</th><th>Código</th><th>Ganadero</th><th>Especie</th><th class="n">Litros</th><th class="n">T ºC</th><th>Muestra</th><th>Destinos</th><th>Hora</th></tr></thead><tbody>
       ${x.recs.map((r, i) => `<tr class="${bgEsp(r.esp)}${r.sin ? ' sin' : ''}${cerrado ? ' click' : ''}" ${cerrado ? `data-r="${i}"` : ''}>
         <td class="mono">R${+r.ruta}/${esc(r.ord)}</td><td class="mono">${esc(r.cod)}</td><td><b>${esc(r.nom || '')}</b>${r.cor ? `<br><small style="color:var(--warn);font-weight:700">Corregido: ${esc(r.cor)}</small>` : ''}</td>
@@ -1494,7 +1503,7 @@ async function oficina(sinCargar) {
   const dias = {}; cerrados.forEach(x => (dias[x.fecha] = dias[x.fecha] || []).push(x));
   const tarjeta = x => { const ult = x.recs.filter(r => r.hora).sort((a, b) => a.hora < b.hora ? 1 : -1)[0], hechos = x.recs.length, total = hechos + x.falta.length;
     return `<button class="farm${/CURSO/.test(x.estado) ? ' next' : ''}" data-v="${esc(x.id)}"><span class="main"><span class="name">${esc(x.nombre)} · ruta ${String(x.rutas).split(',').map(r => +r).join(' y ')}</span>
-      <span class="sub">${esc(x.matricula)} · ${esc(x.ini)}${x.fin ? '–' + esc(x.fin) : ''}${/CURSO/.test(x.estado) ? ` · ${hechos} de ${total} · último ${ult ? esc(ult.hora) : '—'}` : ''}${x.recs.some(r => r.cor) ? ' · <b style="color:var(--warn)">corregido</b>' : ''}${/TRASVASE/.test(x.estado) ? ' · trasvase' : ''}</span></span>
+      <span class="sub">${fechaAbierto(x)}${esc(x.matricula)} · ${esc(x.ini)}${x.fin ? '–' + esc(x.fin) : ''}${/CURSO/.test(x.estado) ? ` · ${hechos} de ${total} · último ${ult ? esc(ult.hora) : '—'}` : ''}${x.recs.some(r => r.cor) ? ' · <b style="color:var(--warn)">corregido</b>' : ''}${/TRASVASE/.test(x.estado) ? ' · trasvase' : ''}</span></span>
       <span class="st num">${fmt(tot(x))} l</span></button>`; };
   if (esEsc()) { ofiEsc(v); show('vOfi', 'Recogidas', u.nombre); clearTimeout(U.ofiT); if (enCurso.length) U.ofiT = setTimeout(() => { if (U.view === 'vOfi' && $('#drawer').hidden) oficina(); }, 60000); return; }
   v.innerHTML = `${O.off ? `<div class="msg warn">Sin cobertura: datos de las ${esc(O.hasta)}.</div>` : ''}
@@ -1525,7 +1534,7 @@ function ofiViaje(id) {
       ${x.decaUrl ? `<a class="btn sec" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="${esc(decaVer(x.decaUrl))}">Ver / imprimir DeCA</a>` : ''}
       ${cerrado && x.exportado ? `<button class="btn ghost" data-rehacer="${esc(x.id)}">Rehacer el fichero del programa (${esc(x.exportado)})</button>` : ''}${juntarBtns(x)}
       ${ult ? `<a class="btn ghost" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(String(ult.lat).replace(',', '.') + ',' + String(ult.lon).replace(',', '.'))}">Ver en el mapa la última recogida (${esc(ult.hora)})</a>` : ''}
-      ${cerrado ? '<p class="small muted">Toca un ganadero para corregirlo. Cada cambio queda registrado con tu nombre.</p>' : '<p class="small muted">Viaje en curso: solo consulta. Se podrá corregir cuando esté cerrado.</p>'}</div>
+      ${cerrado ? '<p class="small muted">Toca un ganadero para corregirlo. Cada cambio queda registrado con tu nombre.</p>' : '<p class="small muted">Viaje en curso: solo consulta. Se podrá corregir cuando esté cerrado.</p>'}${anularVacio(x)}</div>
     <div class="card"><table class="hist"><thead><tr><th>Ganadero</th><th>Litros</th><th>Destino</th></tr></thead><tbody>
       ${x.recs.map((r, i) => `<tr class="${bgEsp(r.esp)}${r.sin ? ' muted' : ''}" ${cerrado ? `data-r="${i}" style="cursor:pointer"` : ''}><td><b>${esc(r.nom || r.cod)}</b><br><span class="small muted">${esc(r.cod)} · R${+r.ruta}/${esc(r.ord)} · ${labelEsp(r.esp)}${r.sin ? '' : ' · ' + esc(r.t) + ' °C'}${r.hora ? ' · ' + esc(r.hora) : ''}${r.cor ? `<br><b style="color:var(--warn)">Corregido: ${esc(r.cor)}</b>` : ''}</span></td>
         <td class="num">${r.sin ? '—' : fmt(r.l)}</td><td>${r.sin ? '<span class="small">No recogido</span>' : (r.d2 ? [[r.d1, r.l1], [r.d2, r.l2], [r.d3, r.l3]].filter(z => z[0]).map(z => tq(z[0]) + ' ' + fmt(z[1])).join('<br>') : tq(r.d1))}</td></tr>`).join('')}

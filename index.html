@@ -394,7 +394,7 @@ const DIA = (m => m ? m[3] + '/' + m[2] + '/' + m[1] : '')(/[?&]dia=(\d{4})(\d\d
 const LS = DIA ? 'rl_estado_dia' : 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v211 · 27/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v212 · 27/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -1707,6 +1707,8 @@ async function recepcion(sinCargar) {
   if (!R.modo && !CONTADORES_1) R.modo = 'c2';
   const v = $('#vRecep'), u = D().usuario;
   if (!sinCargar || !R.viajes) {
+    // (v212) al pasar a otro día se manda antes lo que quedara sin enviar del que se deja
+    if (C2.pend && R.modo === 'c2' && R.dia && (R.fecha || hoyES()) !== R.dia) { try { await c2Auto(); } catch (e) {} }
     v.innerHTML = '<div class="card"><p class="muted">Cargando camiones…</p></div>';
     show('vRecep', R.modo === 'esp' ? 'Recepción' : R.modo === 'c2' && CONTADORES_1 ? 'Contadores 2' : 'Contadores', u.nombre);
     try { const r = await api('recepViajes', { fecha: R.fecha || '' }); R.viajes = r.viajes; R.deps = r.depositos; R.hasta = r.hasta; R.aguaDef = r.aguaDef || { arranque: 70, final: 70 }; R.agua = r.aguaHoy || [];
@@ -1846,30 +1848,36 @@ function c2Escribir() { try { lsSet(c2Clave(), JSON.stringify(C2.st)); } catch (
 /* ENVÍO SOLO: unos 30 s después del último cambio se manda el parte (los camiones terminados que cuadran; los que están a medias
    conservan lo que ya hubiera en la hoja) y se rehace el fichero del día, para que oficina lo pueda recoger cuando quiera. */
 // Otro aparato mandó el parte después de lo que tiene este: el servidor no deja machacarlo
-function c2Conflicto(e) { const m = String((e && e.message) || ''); if (!m.startsWith('OTRO_ENVIO')) return false; const [, por, hora] = m.split('|'); C2.conf = { por, hora }; if (R.modo === 'c2' && U.view === 'vRecep') setTimeout(() => recepcion(), 0); return true; }
+function c2Conflicto(e, dia) { const m = String((e && e.message) || ''); if (!m.startsWith('OTRO_ENVIO')) return false; const [, por, hora] = m.split('|'); if (dia && dia !== R.dia) return true; C2.conf = { por, hora, dia: R.dia }; if (R.modo === 'c2' && U.view === 'vRecep') setTimeout(() => recepcion(), 0); return true; }
 // Rehace la hoja con lo último guardado; de lo de aquí solo se quedan (detrás) los camiones que aún no están en la hoja
 function c2DeLaHoja(todo) { const v0 = C2.st || {}, enSrv = id => !!(R.viajes.find(x => x.id === id) || {}).recep;
   const cola = todo ? [] : (v0.orden || []).filter(id => !/^AG/.test(id) && !enSrv(id) && !(v0.envIds || []).includes(id)), t = {}; cola.forEach(id => { if (v0.t && v0.t[id]) t[id] = v0.t[id]; });
   C2.st = { t, orden: [], cola, ext: (v0.ext || []).filter(e => cola.includes(e.id) || enSrv(e.id)), base: (R.parte || {}).sello || '', rv: 2 }; C2.conf = null; C2.err = '';
   try { lsSet(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} }
 function c2Programar(ms) { clearTimeout(C2.tA); C2.pend = true; C2.tA = setTimeout(c2Auto, ms == null ? 15000 : ms); }
+// Ni aquí ni en la hoja hay nada de ese día: no se manda (al mirar un día vacío no se crea un parte en blanco)
+const c2Vacio = P => !P.camiones.length && !P.agua.length && !P.restos.length && !((C2.st || {}).envIds || []).length && !(C2.st || {}).envH && !(R.viajes || []).some(x => x.recep) && !(R.agua || []).length && !((R.parte || {}).restos || []).length;
 async function c2Auto() {
   clearTimeout(C2.tA); if (!C2.pt || R.modo !== 'c2' || !C2.st || C2.conf) return;
   if (C2.enviando) return c2Programar(5000);
   const P = C2.pt(); if (!P.editable || P.hAuto === C2.st.envH) { C2.pend = false; return; }   // también con el parte cerrado: lo metido no se puede quedar solo en el aparato   // cerrado: los cambios solo se mandan al volver a cerrar
+  if (c2Vacio(P)) { C2.pend = false; return; }
+  const dia = R.dia, clave = c2Clave();
   C2.enviando = true;
   try { const r = await api('guardarParte', { fecha: R.esHoy ? '' : R.dia, camiones: P.completos, mantener: P.mantener, agua: P.agua, restos: P.restos, base: C2.st.base || '', apa: C2.apa, n: Date.now() });
-    C2.st.base = r.sello || C2.st.base || ''; C2.conf = null;
-    const prev = C2.st.envIds || []; C2.st.envIds = P.completos.map(z => z.viajeId).concat(P.mantener.filter(id => prev.includes(id) || (R.viajes.find(z => z.id === id) || {}).recep));
-    C2.st.envH = P.hAuto; C2.st.envHora = String(r.hora).slice(-5); C2.st.envN = C2.st.envIds.length; C2.err = ''; C2.pend = false;
-    try { lsSet(c2Clave(), JSON.stringify(C2.st)); } catch (e) {} }
-  catch (e) { if (c2Conflicto(e)) { C2.pend = false; C2.err = 'la hoja ha cambiado desde otro aparato'; } else { C2.err = esRed(e) ? 'sin conexión, se reintenta' : e.message; c2Programar(60000); } }
+    // (v212) si mientras tanto se ha pasado a otro día, la respuesta se apunta en el suyo
+    const s1 = R.dia === dia ? C2.st : JSON.parse(lsGet(clave) || '{}');
+    s1.base = r.sello || s1.base || ''; const prev = s1.envIds || []; s1.envIds = P.completos.map(z => z.viajeId).concat(P.mantener.filter(id => prev.includes(id) || (R.viajes.find(z => z.id === id) || {}).recep));
+    s1.envH = P.hAuto; s1.envHora = String(r.hora).slice(-5); s1.envN = s1.envIds.length; try { lsSet(clave, JSON.stringify(s1)); } catch (e) {}
+    if (R.dia === dia) { C2.conf = null; C2.err = ''; C2.pend = false; } }
+  catch (e) { if (R.dia !== dia) {} else if (c2Conflicto(e, dia)) { C2.pend = false; C2.err = 'la hoja ha cambiado desde otro aparato'; } else { C2.err = esRed(e) ? 'sin conexión, se reintenta' : e.message; c2Programar(60000); } }
   finally { C2.enviando = false; if (C2.vivo) C2.vivo(); }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && C2.pend) c2Auto(); });   // se apaga la pantalla o se sale: se manda ya
 function contadores2(v, u) {
   const tqc = id => /^V[CVDO]\d*$/.test(id) ? `<span class="tank sp-${id[1]}">${esc(id)}</span>` : tq(id);   // otra entrada: VC, VV, VD, VO
   // Cada camión se guarda al firmarlo (hoja y fichero D del programa, como en el Contadores de antes); el agua, con su botón.
+  if (C2.conf && C2.conf.dia !== R.dia) { C2.conf = null; C2.err = ''; }   // (v212) el aviso es de un día: al pasar a otro no se arrastra (ni frena su envío)
   if (C2.deHoja) { const todo = C2.deHoja === 'todo'; C2.deHoja = false; C2.st = c2Leer(); c2DeLaHoja(todo); }
   { const s0 = c2Leer(), pe0 = (R.parte || {}).sello || '';   // otro aparato (o la oficina, al enlazar un albarán) cambió la hoja y aquí no había nada sin enviar: se rehace
     if (pe0 && s0.base !== undefined && s0.base !== pe0 && s0.hUlt && s0.hUlt === s0.envH) { C2.st = s0; c2DeLaHoja(); } }
@@ -1886,7 +1894,7 @@ function contadores2(v, u) {
     [...new Set(R.agua.map(a => a.cod))].sort().forEach(cod => { const id = 'AG' + cod; st.ag[id] = { manual: true, l: {}, deSrv: 1 }; st.srv = 1; R.agua.filter(a => a.cod === cod).forEach(a => { st.ag[id].l[a.dep] = String(a.l); });
       if (cod === 'AG1' && a2 && st.orden.includes(a2)) st.orden.splice(st.orden.indexOf(a2), 0, id); else st.orden.push(id); }); }
   st.agLeida = 1;
-  if (!Array.isArray(st.restos)) st.restos = ((R.parte || {}).restos || []).map(z => ({ dep: String(z.dep), l: String(z.l), esp: z.esp || '' }));
+  if (!Array.isArray(st.restos)) st.restos = ((R.parte || {}).restos || []).map(z => ({ dep: String(z.dep), l: String(z.l), esp: z.esp || '' })), st.srv = st.restos.length ? 1 : st.srv;
   if (st.cola) { st.cola.forEach(id => { if (!st.orden.includes(id)) st.orden.push(id); }); delete st.cola; }   // lo que se tenía a medias aquí, detrás
   st.orden = st.orden.filter(id => esAg(id) || todos.some(x => x.id === id)); c2Escribir();
   const enHoja = st.orden.filter(id => !esAg(id)).map(id => todos.find(x => x.id === id)), pend = (editable ? R.viajes : []).filter(x => !st.orden.includes(x.id) && !x.otra);
@@ -1991,11 +1999,12 @@ function contadores2(v, u) {
       if (!P.err) completos.push(P.recep); else { mantener.push(x.id); aMedias.push(x.conductor); } });   // aunque el total no cuadre con las filas: se manda (es un aviso, no un error)
     if (ags.length > 2) err.push('El programa solo admite dos aguas al día (AG1 y AG2): junta o saca alguna.');
     const agua = []; ags.slice(0, 2).forEach((id, k) => { Object.entries(AV[id].vals).forEach(([dep, l]) => { if (l > 0) agua.push({ cod: 'AG' + (k + 1), dep, l, desde: k ? AV[id].desde : '' }); }); });
-    if (!camiones.length) err.push('No hay ningún camión en la hoja.');
+    
     const hoyF = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }), quedan = R.viajes.filter(x => !x.otra && !st.orden.includes(x.id) && x.fecha === R.dia);
     if (quedan.length && R.dia === hoyF) avisos.push(`Quedan camiones de hoy sin pasar a la hoja: ${quedan.map(x => x.conductor).join(', ')}.`);
     if (!ags.length && camiones.length) avisos.push('No has puesto el agua de arrastre.');
     const restos = (st.restos || []).filter(z => z.dep && Math.round(num(z.l) || 0) > 0).map(z => ({ dep: String(z.dep), l: Math.round(num(z.l)), esp: z.esp || '' })), hr = restos.length ? [restos.map(z => [z.dep, z.l, z.esp])] : [];
+    if (!camiones.length && !restos.length) err.push('No hay ningún camión en la hoja ni resto en los depósitos. Si hoy queda leche de ayer, pulsa «+ Resto» en su depósito.');
     if ((st.restos || []).some(z => Math.round(num(z.l) || 0) > 0 && !z.dep)) err.push('Hay un resto del día anterior sin depósito.');
     const huella = JSON.stringify([camiones.map(r => [r.viajeId, r.total, r.comps.map(c => [c.id, c.reps.map(p => [p.dep, p.l, p.tipo])])]), agua.map(a => [a.cod, a.dep, a.l])]);   // (v203) sin el resto: ponerlo después de cerrar no obliga a cerrar otra vez
     const hAuto = JSON.stringify([completos.map(r => [r.viajeId, r.total, r.hora, r.comps.map(c => [c.id, c.reps.map(p => [p.dep, p.l, p.tipo])])]), mantener, agua.map(a => [a.cod, a.dep, a.l])].concat(hr));
@@ -2022,7 +2031,7 @@ function contadores2(v, u) {
     if (pe && st.base === pe && st.rv !== 2 && PT.hAuto === st.envH) { C2.st = st; c2DeLaHoja(); return contadores2(v, u); }
     else if (pe && st.base !== pe) {
       if (PT.hAuto === st.envH) { C2.st = st; c2DeLaHoja(); return contadores2(v, u); }
-      C2.conf = C2.conf || { por: (R.parte || {}).envioPor || '', hora: String((R.parte || {}).envio || '').slice(-5) };
+      C2.conf = C2.conf || { por: (R.parte || {}).envioPor || '', hora: String((R.parte || {}).envio || '').slice(-5), dia: R.dia };
     } }
   c2Escribir();
   // DEPÓSITOS: lo que va entrando según la hoja (filas, arrastres y agua), al momento
@@ -2079,11 +2088,11 @@ function contadores2(v, u) {
         : rst ? `<p style="margin:0"><b>Resto del día anterior: ${fmt(rst)} l</b></p>` : ''}
       <p class="small muted" style="margin:0">Lo que ha entrado ${R.esHoy === false ? 'ese día' : 'hoy'} según la hoja, en orden.</p>
       ${it.length ? `<div class="c2dl">${it.map(z => `<div class="c2di ${z.e ? bgEsp(z.e) : ''}"><span>${z.c}${z.q ? `<br><span class="small muted">${z.q}</span>` : ''}</span><b class="num">${fmt(z.l)}</b></div>`).join('')}</div>` : '<p class="muted" style="margin:0">Todavía no ha entrado nada.</p>'}</div>`; };
-  v.innerHTML = `${U.lsFallo ? '<div class="msg bad"><b>Este aparato no tiene sitio para guardar la hoja.</b> Lo que metes se manda al servidor a los pocos segundos: no recargues ni cierres hasta que arriba ponga «✓ enviado».</div>' : ''}${ofi && (U.lsPesta || U.lsFallo) ? `<p class="small muted" style="margin:0">Navegador lleno: ${esc(lsGrandes())}</p>` : ''}${C2.conf ? `<div class="msg bad stack" style="gap:8px"><b>⚠ Este parte se ha cambiado desde otro aparato${C2.conf.hora ? ' a las ' + esc(C2.conf.hora) : ''}${C2.conf.por ? ' (' + esc(C2.conf.por) + ')' : ''}.</b><span>Lo que ves en esta pantalla es distinto y está sin enviar. ¿Con cuál te quedas?</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2confHoja" style="width:auto;min-height:42px;padding:4px 16px">Con lo del otro aparato (se pierde lo de esta pantalla)</button><button class="btn ghost" id="c2confMio" style="width:auto;min-height:42px;padding:4px 16px">Con lo de esta pantalla (sustituye a lo otro)</button></div></div>` : ''}${ofi || cal ? `<div class="card stack" style="gap:8px">${diaNavHtml()}</div>` : R.esHoy === false ? `<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="c2hoy" style="width:auto;min-height:36px;padding:4px 14px">Ir a hoy</button>${editable ? '' : '<span class="small muted">Solo lectura: los días anteriores solo los cambian calidad u oficina.</span>'}</div>` : ''}<div class="card stack"><span class="lbl">Depósitos de leche · toca uno para ver qué ha entrado <span class="muted" id="c2mirE" style="font-weight:500"></span></span><div class="tally${ofi ? ' c2ofg' : ''}" id="c2deps">${depsHtml()}</div>${ofi ? '<div id="c2mirP"></div>' : ''}</div>${C2.depSel ? depDet(C2.depSel) : ''}
+  v.innerHTML = `${U.lsFallo ? '<div class="msg bad"><b>Este aparato no tiene sitio para guardar la hoja.</b> Lo que metes se manda al servidor a los pocos segundos: no recargues ni cierres hasta que arriba ponga «✓ enviado».</div>' : ''}${ofi && (U.lsPesta || U.lsFallo) ? `<p class="small muted" style="margin:0">Navegador lleno: ${esc(lsGrandes())}</p>` : ''}${C2.conf ? `<div class="msg bad stack" style="gap:8px"><b>⚠ Este parte se ha cambiado desde otro aparato${C2.conf.hora ? ' a las ' + esc(C2.conf.hora) : ''}${C2.conf.por ? ' · ' + esc(C2.conf.por) : ''}</b><span>Lo que ves en esta pantalla es distinto y está sin enviar. ¿Con cuál te quedas?</span><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="c2confHoja" style="width:auto;min-height:42px;padding:4px 16px">Con lo del otro aparato (se pierde lo de esta pantalla)</button><button class="btn ghost" id="c2confMio" style="width:auto;min-height:42px;padding:4px 16px">Con lo de esta pantalla (sustituye a lo otro)</button></div></div>` : ''}${ofi || cal ? `<div class="card stack" style="gap:8px">${diaNavHtml()}</div>` : R.esHoy === false ? `<div class="row" style="gap:8px;align-items:center"><button class="btn ghost" id="c2hoy" style="width:auto;min-height:36px;padding:4px 14px">Ir a hoy</button>${editable ? '' : '<span class="small muted">Solo lectura: los días anteriores solo los cambian calidad u oficina.</span>'}</div>` : ''}<div class="card stack"><span class="lbl">Depósitos de leche · toca uno para ver qué ha entrado <span class="muted" id="c2mirE" style="font-weight:500"></span></span><div class="tally${ofi ? ' c2ofg' : ''}" id="c2deps">${depsHtml()}</div>${ofi ? '<div id="c2mirP"></div>' : ''}</div>${C2.depSel ? depDet(C2.depSel) : ''}
     ${hoja}
     ${enHoja.length ? `<button class="btn sec" id="c2agua" style="margin:2px 0 4px">+ Agua de arrastre${sinAgua ? ` (cierra ${sinAgua === 1 ? 'el último camión' : 'los ' + sinAgua + ' últimos camiones'})` : ''}</button>` : ''}
     ${enHoja.length && editable ? `<div class="card stack c2cierre"><button class="btn" id="c2cerrar">${(R.parte || {}).cerradoPor ? 'Volver a cerrar el parte' : 'Cerrar el parte del día'}</button>${(R.parte || {}).cerradoPor && PT.hAuto !== st.envH ? '<button class="btn ghost" id="c2desh">Deshacer mis cambios (dejarlo como estaba cerrado)</button>' : ''}
-      <div id="c2cMsg" hidden></div></div>` : ''}
+      <div id="c2cMsg" hidden></div></div>` : ofi && editable && !pend.length ? `<div class="card stack c2cierre"><p style="margin:0"><b>Día sin recogida.</b> <span class="muted">Al programa van el resto y los litros reales de cada depósito.</span></p><button class="btn" id="c2cerrar">${(R.parte || {}).cerradoPor ? 'Volver a enviar y cerrar el día' : 'Enviar y cerrar el día sin recogida'}</button><div id="c2cMsg" hidden></div></div>` : ''}
     ${enHoja.length ? '<button class="btn sec" id="c2print" style="margin-top:6px">🖨 Imprimir hoja de contadores (como el papel)</button>' : ''}
     ${st.orden.length ? '<div class="sep-blq"></div>' : ''}
     <span class="lbl blq">Llega un camión · tócalo para añadirlo a la hoja</span>
@@ -2222,13 +2231,16 @@ function contadores2(v, u) {
     ocupado(b, 'Enviando…');
     clearTimeout(C2.tA);
     // (v211) Si el envío solo está a medias, se espera a que acabe: si no, el cierre se cruza con él y parece que lo ha mandado otro
-    while (C2.enviando) await new Promise(k => setTimeout(k, 150));
-    clearTimeout(C2.tA); C2.enviando = true;
+    const dia = R.dia; while (C2.enviando) await new Promise(k => setTimeout(k, 150));
+    clearTimeout(C2.tA); if (R.dia !== dia) return libre(b);   // se ha pasado a otro día mientras esperaba
+    C2.enviando = true;
     try { const r = await api('guardarParte', { fecha: R.esHoy ? '' : R.dia, camiones: PT.camiones, agua: PT.agua, restos: PT.restos, cerrar: true, base: (C2.st || st).base || '', apa: C2.apa, n: Date.now() }).finally(() => { C2.enviando = false; });
-      st.base = r.sello || st.base || ''; C2.conf = null;
-      st.ok = PT.huella; st.envH = PT.hAuto; st.envHora = String(r.hora).slice(-5); st.envIds = PT.camiones.map(z => z.viajeId); st.envN = PT.camiones.length; st.fuera = []; C2.err = ''; c2Escribir(); C2.pend = false; clearTimeout(C2.tA);
-      toast(`Parte cerrado · ${r.camiones} ${r.camiones > 1 ? 'camiones' : 'camión'} · fichero ${r.fichero}`); recepcion(); }
-    catch (e) { libre(b); if (c2Conflicto(e)) return; msg(esc(esRed(e) ? 'Sin conexión: no se ha enviado. Vuelve a pulsar cuando haya red.' : e.message)); } };
+      const s2 = R.dia === dia ? C2.st : st; s2.base = r.sello || s2.base || '';
+      s2.ok = PT.huella; s2.envH = PT.hAuto; s2.envHora = String(r.hora).slice(-5); s2.envIds = PT.camiones.map(z => z.viajeId); s2.envN = PT.camiones.length; s2.fuera = [];
+      if (R.dia !== dia) { lsSet('rl_c2_' + dia, JSON.stringify(s2)); return toast('Parte del ' + dia.slice(0, 5) + ' cerrado'); }
+      C2.conf = null; C2.err = ''; c2Escribir(); C2.pend = false; clearTimeout(C2.tA);
+      toast(`Parte cerrado · ${r.camiones ? r.camiones + (r.camiones > 1 ? ' camiones' : ' camión') : 'sin recogida'} · fichero ${r.fichero}`); recepcion(); }
+    catch (e) { libre(b); if (c2Conflicto(e, dia)) return; msg(esc(esRed(e) ? 'Sin conexión: no se ha enviado. Vuelve a pulsar cuando haya red.' : e.message)); } };
   v.querySelectorAll('[data-c2add]').forEach(b => b.onclick = () => { st.orden.push(b.dataset.c2add); st.fuera = st.fuera.filter(z => z !== b.dataset.c2add); (st.t[b.dataset.c2add] = st.t[b.dataset.c2add] || { f: {}, total: '' }).hora = new Date().toTimeString().slice(0, 5); pinta(); setTimeout(() => { const el = v.querySelector(`[data-c2b="${b.dataset.c2add}"]`); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60); });
   v.querySelectorAll('[data-c2ord]').forEach(b => b.onclick = () => { const [vid, cid] = b.dataset.c2ord.split('|'), t = st.t[vid], r = t.f[cid];
     if (r.ord) { const o = r.ord; Object.values(t.f).forEach(z => { if (z.ord > o) z.ord--; }); r.ord = 0; }
@@ -2899,7 +2911,7 @@ function conBorrador(x) {   // al abrir un camión: si hay algo a medias, se rec
 /* Salir de Contadores con el parte sin terminar (cambiado después de cerrarlo, o un camión a medias): se avisa antes */
 function c2Problema() {
   if (U.view !== 'vRecep' || R.modo !== 'c2' || !C2.pt) return null;
-  let P; try { P = C2.pt(); } catch (e) { return null; } if (!P.editable) return null;
+  let P; try { P = C2.pt(); } catch (e) { return null; } if (!P.editable || c2Vacio(P)) return null;
   const pp = R.parte || {}, cambios = P.hAuto !== (C2.st || {}).envH, l = [];
   if (cambios) l.push('Hay cambios que todavía no han llegado al servidor' + (C2.err ? ' (' + C2.err + ')' : '') + '. Si sales ahora, se pierden.');
   if (P.aMedias.length) l.push('A medias, no se envía: ' + P.aMedias.join(', ') + '.');

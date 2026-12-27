@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 36;
+const API_VERSION = 37;
 
 function doPost(e) {
   try {
@@ -1179,7 +1179,11 @@ function guardarParte(req, c) {
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
   try {
     const fecha = fechaAtrasada_(req.fecha, c), cams = req.camiones || [], agua = req.agua || [], cerrar = !!req.cerrar;
-    if (cerrar && !cams.length) throw new Error('El parte no tiene ningún camión.');
+    // Día sin recogida (domingo, festivo): se puede cerrar solo con el resto que queda en los depósitos
+    if (cerrar && !cams.length) {
+      if (!(req.restos || []).some(function (z) { return Math.round(Number(z.l) || 0) > 0; })) throw new Error('El parte no tiene ningún camión ni resto en los depósitos.');
+      if (SS.getSheetByName('RECEPCION_CAMION') && tabla_('RECEPCION_CAMION').filas.some(function (x) { return String(x.FECHA) === fecha; })) throw new Error('Ese día ya tiene camiones guardados: pulsa Actualizar antes de cerrarlo.');
+    }
     const ids = {}; cams.forEach(function (r) { if (ids[r.viajeId]) throw new Error('Un camión está dos veces en el parte.'); ids[r.viajeId] = 1; });
     const mantener = {}; (req.mantener || []).forEach(function (id) { mantener[id] = 1; });
     // Otro aparato ha mandado el parte después de lo que este tiene: no se machaca (salvo que se pida a propósito)

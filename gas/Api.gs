@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 37;
+const API_VERSION = 38;
 
 function doPost(e) {
   try {
@@ -863,7 +863,9 @@ const CAB_AGUA = ['FECHA', 'CODIGO', 'DEPOSITO', 'LITROS', 'DESDE_VIAJE', 'USUAR
 const CAB_RCAL = ['FECHA', 'HORA', 'VIAJE_ID', 'DECA_NUM', 'MATRICULA', 'CONDUCTOR', 'RUTA', 'ORDEN', 'ID', 'ESPECIE', 'N_COMP_CISTERNA', 'LITROS', 'DEPOSITOS',
   'TEMPERATURA', 'PH', 'DORNIC', 'VISUAL', 'LIMPIEZA_CISTERNA', 'LIMPIEZA_FILTRO', 'OBSERVACIONES', 'USUARIO', 'ALTA'];
 const CAB_MEZCLA = ['FECHA', 'VIAJE_ID', 'COMPARTIMENTO', 'MEZCLA', 'USUARIO', 'HORA'];
-const CAB_PARTE = ['FECHA', 'OBSERVACIONES', 'OBS_USUARIO', 'VERIFICADO_POR', 'HORA_VERIFICACION', 'CONTADORES_POR', 'CONTADORES_HORA', 'CONTADORES_ENVIO', 'CONTADORES_ENVIO_POR', 'CONTADORES_SELLO', 'RESTOS', 'MIRILLA', 'CONTADORES_APARATO'];
+const CAB_PARTE = ['FECHA', 'OBSERVACIONES', 'OBS_USUARIO', 'VERIFICADO_POR', 'HORA_VERIFICACION', 'CONTADORES_POR', 'CONTADORES_HORA', 'CONTADORES_ENVIO', 'CONTADORES_ENVIO_POR', 'CONTADORES_SELLO', 'RESTOS', 'MIRILLA', 'CONTADORES_APARATO', 'QUESO'];
+/** Tipos de queso del programa de gestión (T.Q.). OC y DC existen allí, pero no se usan: la app no los ofrece. */
+const TIPOS_QUESO = ['ME', 'MS', 'OV', 'DO', 'CA', 'OC', 'DC'];
 const CAB_VENTA = ['ID', 'FECHA', 'HORA', 'DEPOSITO', 'ESPECIE', 'LITROS', 'CLIENTE', 'USUARIO'];
 const CAB_RECEP_CAM = ['VIAJE_ID', 'FECHA', 'HORA', 'DECA_NUM', 'MATRICULA', 'CONDUCTOR', 'RUTA', 'TOTAL_CONTADOR', 'SUMA_PARCIALES', 'DIFERENCIA',
   'LIMPIEZA_CISTERNA', 'FILTRO', 'OBSERVACIONES', 'USUARIO', 'FICHERO', 'LITROS_CARTILLA', 'DIF_CARTILLA', 'LITROS_CISTERNA', 'DIF_CISTERNA'];
@@ -918,17 +920,28 @@ function parteDia_(fecha, obj) {
   else { const f = Object.assign({ FECHA: fecha }, obj); sh.getRange(sh.getLastRow() + 1, 1, 1, CAB_PARTE.length).setNumberFormat('@').setValues([CAB_PARTE.map(function (h) { return f[h] !== undefined ? String(f[h]) : ''; })]); }
 }
 /** Oficina: litros que se ven por la mirilla de cada depósito al acabar el día. Va aparte del parte: no toca su sello, pero
- *  rehace el fichero D del día, que lleva esos litros en las líneas REAL. mirilla: [{dep, l}] con todos los depósitos del día. */
+ *  rehace el fichero D del día, que lleva esos litros en las líneas REAL. mirilla: [{dep, l}] con todos los depósitos del día.
+ *  quesos: [{dep, q}], a qué tipo de queso se destina la leche de cada depósito (columna QUESO, «2:ME|3:OV»). Todavía NO va en el D:
+ *  falta acordar el formato con Bernardo. Por eso, si solo cambia el queso, el fichero no se toca. */
 function guardarMirilla(req, c) {
   const fecha = String(req.fecha || ahora_('dd/MM/yyyy'));
   if (!fechaNum_(fecha) || !Array.isArray(req.mirilla)) throw new Error('Faltan los datos de la mirilla.');
+  let soloQueso = false;
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     hoja_('PARTE_DIA', CAB_PARTE); columnas_('PARTE_DIA', ['RESTOS'], 'CONTADORES_SELLO'); columnas_('PARTE_DIA', ['MIRILLA'], 'RESTOS');
-    parteDia_(fecha2_(fecha), { MIRILLA: req.mirilla.filter(function (z) { return String(z.dep || '').trim() && Math.round(Number(z.l) || 0) > 0; })
-      .map(function (z) { return String(z.dep).trim() + ':' + Math.round(Number(z.l)) + ':'; }).join('|') });
+    const dia = fecha2_(fecha), antes = tabla_('PARTE_DIA').filas.filter(function (r) { return r.FECHA === dia; })[0] || {};
+    const obj = { MIRILLA: req.mirilla.filter(function (z) { return String(z.dep || '').trim() && Math.round(Number(z.l) || 0) > 0; })
+      .map(function (z) { return String(z.dep).trim() + ':' + Math.round(Number(z.l)) + ':'; }).join('|') };
+    if (Array.isArray(req.quesos)) {
+      columnas_('PARTE_DIA', ['QUESO'], 'CONTADORES_APARATO');
+      obj.QUESO = req.quesos.filter(function (z) { return String(z.dep || '').trim() && TIPOS_QUESO.indexOf(String(z.q)) >= 0; })
+        .map(function (z) { return String(z.dep).trim() + ':' + z.q; }).join('|');
+    }
+    parteDia_(dia, obj);
+    soloQueso = obj.QUESO !== undefined && String(antes.MIRILLA || '') === obj.MIRILLA && String(antes.QUESO || '') !== obj.QUESO;
   } finally { lock.releaseLock(); }
-  let fichero = ''; try { fichero = exportarDia_(fecha2_(fecha)); } catch (e) {}   // las líneas REAL van en el D
+  let fichero = ''; if (!soloQueso) try { fichero = exportarDia_(fecha2_(fecha)); } catch (e) {}   // las líneas REAL van en el D
   return { ok: true, fichero: fichero };
 }
 /** Calidad firma la verificación del parte de recepción de un día (equivale a la firma en verde). */
@@ -1054,7 +1067,7 @@ function recepViajes(req, c) {
   const pd = tabla_('PARTE_DIA').filas.filter(function (r) { return r.FECHA === fechas[0]; })[0] || {};
   const recepUs = esOficina_(c) ? tabla_(HOJA_US_()).filas.filter(function (r) { return String(r.ACTIVO).toUpperCase() !== 'NO' && esRecepcion_(r) && !esOficina_(r); }).map(function (r) { return String(r.NOMBRE); }) : [];
   return { ok: true, recepUs: recepUs, fecha: fechas[0], hoy: !otroDia, externos: externos, camionesExt: camionesExt_(), viajes: salida, depositos: depositos_(), hasta: ahora_('HH:mm'), calidad: calidad, compsCal: compsCal, camiones: camionesAct,
-    mezclas: mezclas, firmados: firmadosDia_(fechas[0]), parte: { obs: String(pd.OBSERVACIONES || ''), verificado: String(pd.VERIFICADO_POR || ''), horaVerif: String(pd.HORA_VERIFICACION || ''), cerradoPor: String(pd.CONTADORES_POR || ''), horaCierre: String(pd.CONTADORES_HORA || ''), envio: String(pd.CONTADORES_ENVIO || ''), envioPor: String(pd.CONTADORES_ENVIO_POR || ''), sello: String(pd.CONTADORES_SELLO || ''), restos: restos_(pd.RESTOS), mirilla: restos_(pd.MIRILLA) },
+    mezclas: mezclas, firmados: firmadosDia_(fechas[0]), parte: { obs: String(pd.OBSERVACIONES || ''), verificado: String(pd.VERIFICADO_POR || ''), horaVerif: String(pd.HORA_VERIFICACION || ''), cerradoPor: String(pd.CONTADORES_POR || ''), horaCierre: String(pd.CONTADORES_HORA || ''), envio: String(pd.CONTADORES_ENVIO || ''), envioPor: String(pd.CONTADORES_ENVIO_POR || ''), sello: String(pd.CONTADORES_SELLO || ''), restos: restos_(pd.RESTOS), mirilla: restos_(pd.MIRILLA), quesos: quesos_(pd.QUESO) },
     antes: esOficina_(c) ? antesDep_(fechas[0]) : null,
     ventas: tabla_('VENTAS_LECHE').filas.filter(function (r) { return r.FECHA === fechas[0]; }).map(function (r) { return { id: r.ID, dep: String(r.DEPOSITO), esp: String(r.ESPECIE), l: numES_(r.LITROS), cliente: String(r.CLIENTE), hora: String(r.HORA), usuario: String(r.USUARIO) }; }),
     aguaDef: { arranque: Number(cfg.AGUA_ARRANQUE) || 70, final: Number(cfg.AGUA_FINAL) || 70 },
@@ -2125,6 +2138,10 @@ function puente_(p) {
 /** «4:3760:V|3:200:O» → [{dep, l, esp}] */
 function restos_(t) {
   return String(t || '').split('|').filter(String).map(function (z) { const p = z.split(':'); return { dep: p[0], l: Number(p[1]) || 0, esp: p[2] || '' }; }).filter(function (z) { return z.dep && z.l > 0; });
+}
+/** «2:ME|3:OV» → [{dep, q}] */
+function quesos_(t) {
+  return String(t || '').split('|').filter(String).map(function (z) { const p = z.split(':'); return { dep: p[0], q: p[1] || '' }; }).filter(function (z) { return z.dep && z.q; });
 }
 function hojaPuente_() { return hoja_('PUENTE', CAB_PUENTE); }
 /** Ficheros R/D de la carpeta de exportación tocados en los últimos 45 días, con su versión (fecha de modificación). */

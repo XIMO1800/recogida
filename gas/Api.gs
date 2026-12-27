@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 35;
+const API_VERSION = 36;
 
 function doPost(e) {
   try {
@@ -863,7 +863,7 @@ const CAB_AGUA = ['FECHA', 'CODIGO', 'DEPOSITO', 'LITROS', 'DESDE_VIAJE', 'USUAR
 const CAB_RCAL = ['FECHA', 'HORA', 'VIAJE_ID', 'DECA_NUM', 'MATRICULA', 'CONDUCTOR', 'RUTA', 'ORDEN', 'ID', 'ESPECIE', 'N_COMP_CISTERNA', 'LITROS', 'DEPOSITOS',
   'TEMPERATURA', 'PH', 'DORNIC', 'VISUAL', 'LIMPIEZA_CISTERNA', 'LIMPIEZA_FILTRO', 'OBSERVACIONES', 'USUARIO', 'ALTA'];
 const CAB_MEZCLA = ['FECHA', 'VIAJE_ID', 'COMPARTIMENTO', 'MEZCLA', 'USUARIO', 'HORA'];
-const CAB_PARTE = ['FECHA', 'OBSERVACIONES', 'OBS_USUARIO', 'VERIFICADO_POR', 'HORA_VERIFICACION', 'CONTADORES_POR', 'CONTADORES_HORA', 'CONTADORES_ENVIO', 'CONTADORES_ENVIO_POR', 'CONTADORES_SELLO', 'RESTOS', 'MIRILLA'];
+const CAB_PARTE = ['FECHA', 'OBSERVACIONES', 'OBS_USUARIO', 'VERIFICADO_POR', 'HORA_VERIFICACION', 'CONTADORES_POR', 'CONTADORES_HORA', 'CONTADORES_ENVIO', 'CONTADORES_ENVIO_POR', 'CONTADORES_SELLO', 'RESTOS', 'MIRILLA', 'CONTADORES_APARATO'];
 const CAB_VENTA = ['ID', 'FECHA', 'HORA', 'DEPOSITO', 'ESPECIE', 'LITROS', 'CLIENTE', 'USUARIO'];
 const CAB_RECEP_CAM = ['VIAJE_ID', 'FECHA', 'HORA', 'DECA_NUM', 'MATRICULA', 'CONDUCTOR', 'RUTA', 'TOTAL_CONTADOR', 'SUMA_PARCIALES', 'DIFERENCIA',
   'LIMPIEZA_CISTERNA', 'FILTRO', 'OBSERVACIONES', 'USUARIO', 'FICHERO', 'LITROS_CARTILLA', 'DIF_CARTILLA', 'LITROS_CISTERNA', 'DIF_CISTERNA'];
@@ -1183,9 +1183,11 @@ function guardarParte(req, c) {
     const ids = {}; cams.forEach(function (r) { if (ids[r.viajeId]) throw new Error('Un camión está dos veces en el parte.'); ids[r.viajeId] = 1; });
     const mantener = {}; (req.mantener || []).forEach(function (id) { mantener[id] = 1; });
     // Otro aparato ha mandado el parte después de lo que este tiene: no se machaca (salvo que se pida a propósito)
-    const sello0 = String((tabla_('PARTE_DIA').cab.indexOf('CONTADORES_SELLO') >= 0 && (tabla_('PARTE_DIA').filas.filter(function (r) { return r.FECHA === fecha; })[0] || {}).CONTADORES_SELLO) || '');
-    if (req.base !== undefined && !req.forzar && sello0 && String(req.base) !== sello0) {
-      const pd0 = tabla_('PARTE_DIA').filas.filter(function (r) { return r.FECHA === fecha; })[0] || {};
+    const pd0 = SS.getSheetByName('PARTE_DIA') ? tabla_('PARTE_DIA').filas.filter(function (r) { return r.FECHA === fecha; })[0] || {} : {}, sello0 = String(pd0.CONTADORES_SELLO || '');
+    // Si lo último lo mandó esta misma pantalla (el envío solo se cruzó con el cierre, o se perdió la respuesta), no es otro envío.
+    // Se guarda pantalla|nº de envío: uno suyo más viejo que llegue tarde no pisa al nuevo.
+    const apa0 = String(pd0.CONTADORES_APARATO || '').split('|'), nEnv = Number(req.n) || 0, esMio = !!req.apa && nEnv > 0 && apa0[0] === String(req.apa) && nEnv > (Number(apa0[1]) || 0);
+    if (req.base !== undefined && !req.forzar && sello0 && String(req.base) !== sello0 && !esMio) {
       throw new Error('OTRO_ENVIO|' + String(pd0.CONTADORES_ENVIO_POR || '') + '|' + String(pd0.CONTADORES_ENVIO || '').slice(-5));
     }
     ['AG1', 'AG2'].forEach(function (cod) { const ds = {}; agua.forEach(function (a) { if (a.cod === cod && Number(a.l) > 0) ds[String(a.dep).trim()] = 1; });
@@ -1214,9 +1216,9 @@ function guardarParte(req, c) {
       shA.getRange(f0, 1, valores.length, 1).setNumberFormat('@'); shA.getRange(f0, 3, valores.length, 1).setNumberFormat('@');
       shA.getRange(f0, 1, valores.length, CAB_AGUA.length).setValues(valores);
     }
-    hoja_('PARTE_DIA', CAB_PARTE); columnas_('PARTE_DIA', ['CONTADORES_POR', 'CONTADORES_HORA', 'CONTADORES_ENVIO'], 'HORA_VERIFICACION'); columnas_('PARTE_DIA', ['CONTADORES_ENVIO_POR', 'CONTADORES_SELLO'], 'CONTADORES_ENVIO');
+    hoja_('PARTE_DIA', CAB_PARTE); columnas_('PARTE_DIA', ['CONTADORES_POR', 'CONTADORES_HORA', 'CONTADORES_ENVIO'], 'HORA_VERIFICACION'); columnas_('PARTE_DIA', ['CONTADORES_ENVIO_POR', 'CONTADORES_SELLO'], 'CONTADORES_ENVIO'); columnas_('PARTE_DIA', ['CONTADORES_APARATO'], '');
     const hora = ahora_('dd/MM/yyyy HH:mm');
-    const sello = 'S' + Date.now(), env = { CONTADORES_ENVIO: hora, CONTADORES_ENVIO_POR: String(c.NOMBRE) + (c._porOficina ? ' (lo pasó ' + c._porOficina + ')' : ''), CONTADORES_SELLO: sello };
+    const sello = 'S' + Date.now(), env = { CONTADORES_ENVIO: hora, CONTADORES_ENVIO_POR: String(c.NOMBRE) + (c._porOficina ? ' (lo pasó ' + c._porOficina + ')' : ''), CONTADORES_SELLO: sello, CONTADORES_APARATO: req.apa && nEnv ? String(req.apa) + '|' + nEnv : '' };
     // Restos del día anterior en los depósitos (solo para Contadores: no van al fichero del programa ni a la recepción)
     if (Array.isArray(req.restos)) { columnas_('PARTE_DIA', ['RESTOS'], 'CONTADORES_SELLO');
       env.RESTOS = req.restos.filter(function (z) { return String(z.dep || '').trim() && Math.round(Number(z.l) || 0) > 0; })
@@ -1459,7 +1461,7 @@ function enlazarOtras_(e, c) {
     const shF = SS.getSheetByName('FIRMAS'); if (shF && shF.getLastRow() > 1) { const v = shF.getRange(2, 3, shF.getLastRow() - 1, 2).getValues(); v.forEach(function (x, i) { if (String(x[1]) === de) shF.getRange(i + 2, 4).setValue(e.id); }); }
     // los aparatos con la hoja de contadores abierta la rehacen desde la hoja (sello nuevo)
     columnas_('PARTE_DIA', ['CONTADORES_ENVIO_POR', 'CONTADORES_SELLO'], 'CONTADORES_ENVIO');
-    parteDia_(e.fecha, { CONTADORES_SELLO: 'S' + Date.now(), CONTADORES_ENVIO_POR: String(c.NOMBRE) + ' (albarán)' });
+    parteDia_(e.fecha, { CONTADORES_SELLO: 'S' + Date.now(), CONTADORES_ENVIO_POR: String(c.NOMBRE) + ' (albarán)', CONTADORES_APARATO: '' });
     exportarDia_(e.fecha); res.contadores = de;
   }
   // Recepción (calidad)

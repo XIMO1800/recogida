@@ -395,7 +395,7 @@ const DIA = (m => m ? m[3] + '/' + m[2] + '/' + m[1] : '')(/[?&]dia=(\d{4})(\d\d
 const LS = DIA ? 'rl_estado_dia' : 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v217 · 28/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v218 · 28/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -2047,8 +2047,8 @@ function contadores2(v, u) {
     if (ofi) { const M = mirDatos(), its = {}; silos.forEach(d => { its[d] = []; });
       st.orden.filter(id => !esAg(id)).forEach(id => { const x = todos.find(z => z.id === id); if (!x) return; filas(x).map(f => ({ f, w: (st.t[id] || { f: {} }).f[f.id] })).filter(q => q.w && q.w.ord).sort((a, c) => a.w.ord - c.w.ord).forEach(({ f, w }) =>
         [[w.dep, w.l]].concat(c2Arrs(w).map(z => [z.dep, z.l])).forEach(([d, l]) => { const n = Math.round(num(l) || 0), v0 = its[d]; if (!v0 || !n) return; const y = v0.find(q => q.k === id + f.id); if (y) y.l += n; else v0.push({ k: id + f.id, t: f.id, l: n }); })); });
-      return R.deps.map(d => { const id = d.id, z = k[id], tp = tipo(z.esps), y = ayL(id), ab = z.resto || C2.rsAb === R.dia + '|' + id, L = (t, n) => `<span class="c2f"><i>${esc(t)}</i><b>${fmt(n)}</b></span>`, hay = M.tot[id] > 0 || M.mir[id] > 0 || ab;
-      return `<div class="dep-card c2dc c2of${C2.depSel === id ? ' c2dsel' : ''}" data-c2dp="${esc(id)}" style="cursor:pointer;${quesoCss(quesoDe(id), !hay)}"${hay ? '' : ' data-vacio'}><div class="c2dch"><b>Depósito ${esc(id)}</b>${tp ? `<b class="c2dtp">${esc(tp)}</b>` : ''}</div>
+      return R.deps.map(d => { const id = d.id, z = k[id], y = ayL(id), ab = z.resto || C2.rsAb === R.dia + '|' + id, L = (t, n) => `<span class="c2f"><i>${esc(t)}</i><b>${fmt(n)}</b></span>`, hay = M.tot[id] > 0 || M.mir[id] > 0 || ab;
+      return `<div class="dep-card c2dc c2of${C2.depSel === id ? ' c2dsel' : ''}" data-c2dp="${esc(id)}" style="cursor:pointer;${quesoCss(quesoDe(id), !hay)}"${hay ? '' : ' data-vacio'}><div class="c2dch"><b>Depósito ${esc(id)}</b></div>
       ${hay ? `<input class="c2real" inputmode="numeric" enterkeyhint="done" maxlength="6" autocomplete="off" title="Litros reales" data-c2mir="${esc(id)}" value="${M.mir[id] ? fmt(M.mir[id]) : ''}" placeholder="Real">` : '<b class="num c2dtot c2nada">0</b>'}${quesoSel(id)}
       ${ab ? (editable ? `<span class="c2f"><i>Resto <button class="c2rq" data-c2rq="${esc(id)}" title="Quitar el resto">✕</button></i><input class="c2rsi" inputmode="numeric" enterkeyhint="done" maxlength="6" autocomplete="off" data-c2rs="${esc(id)}" value="${z.resto ? fmt(z.resto) : ''}" placeholder="0"></span>` : L('Resto', z.resto)) : editable ? `<button class="c2f c2rx" data-c2ry="${esc(id)}"><i>+ Resto</i>${y ? `<b>${fmt(y)}</b>` : ''}</button>` : ''}
       ${its[id].map(q => L(q.t, q.l)).join('')}${z.agua ? L('Agua', z.agua) : ''}

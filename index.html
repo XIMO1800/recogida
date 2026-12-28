@@ -395,7 +395,7 @@ const DIA = (m => m ? m[3] + '/' + m[2] + '/' + m[1] : '')(/[?&]dia=(\d{4})(\d\d
 const LS = DIA ? 'rl_estado_dia' : 'rl_estado_v1';
 /** Contadores (por destinos) queda en el código por si hiciera falta volver a él, pero no se enseña: lo sustituye Contadores 2. Poner true para recuperarlo. */
 const CONTADORES_1 = false;
-const VERSION = 'v216 · 28/12/2026';   // cambiar en cada subida (y la caché de sw.js)
+const VERSION = 'v217 · 28/12/2026';   // cambiar en cada subida (y la caché de sw.js)
 
 /* ═══════════ ESTADO ═══════════
    S se guarda en el móvil (sobrevive a cierres y a falta de cobertura). U es solo de pantalla. */
@@ -2047,9 +2047,9 @@ function contadores2(v, u) {
     if (ofi) { const M = mirDatos(), its = {}; silos.forEach(d => { its[d] = []; });
       st.orden.filter(id => !esAg(id)).forEach(id => { const x = todos.find(z => z.id === id); if (!x) return; filas(x).map(f => ({ f, w: (st.t[id] || { f: {} }).f[f.id] })).filter(q => q.w && q.w.ord).sort((a, c) => a.w.ord - c.w.ord).forEach(({ f, w }) =>
         [[w.dep, w.l]].concat(c2Arrs(w).map(z => [z.dep, z.l])).forEach(([d, l]) => { const n = Math.round(num(l) || 0), v0 = its[d]; if (!v0 || !n) return; const y = v0.find(q => q.k === id + f.id); if (y) y.l += n; else v0.push({ k: id + f.id, t: f.id, l: n }); })); });
-      return R.deps.map(d => { const id = d.id, z = k[id], tp = tipo(z.esps), y = ayL(id), ab = z.resto || C2.rsAb === R.dia + '|' + id, L = (t, n) => `<span class="c2f"><i>${esc(t)}</i><b>${fmt(n)}</b></span>`, hay = M.tot[id] > 0 || M.mir[id] > 0 || ab || quesoDe(id);
-      return `<div class="dep-card c2dc c2of${C2.depSel === id ? ' c2dsel' : ''}" data-c2dp="${esc(id)}" style="cursor:pointer;${quesoCss(quesoDe(id))}"><div class="c2dch"><b>Depósito ${esc(id)}</b>${tp ? `<b class="c2dtp">${esc(tp)}</b>` : ''}</div>
-      ${hay ? `<input class="c2real" inputmode="numeric" enterkeyhint="done" maxlength="6" autocomplete="off" title="Litros reales" data-c2mir="${esc(id)}" value="${M.mir[id] ? fmt(M.mir[id]) : ''}" placeholder="Real">${quesoSel(id)}` : '<b class="num c2dtot c2nada">0</b>'}
+      return R.deps.map(d => { const id = d.id, z = k[id], tp = tipo(z.esps), y = ayL(id), ab = z.resto || C2.rsAb === R.dia + '|' + id, L = (t, n) => `<span class="c2f"><i>${esc(t)}</i><b>${fmt(n)}</b></span>`, hay = M.tot[id] > 0 || M.mir[id] > 0 || ab;
+      return `<div class="dep-card c2dc c2of${C2.depSel === id ? ' c2dsel' : ''}" data-c2dp="${esc(id)}" style="cursor:pointer;${quesoCss(quesoDe(id), !hay)}"${hay ? '' : ' data-vacio'}><div class="c2dch"><b>Depósito ${esc(id)}</b>${tp ? `<b class="c2dtp">${esc(tp)}</b>` : ''}</div>
+      ${hay ? `<input class="c2real" inputmode="numeric" enterkeyhint="done" maxlength="6" autocomplete="off" title="Litros reales" data-c2mir="${esc(id)}" value="${M.mir[id] ? fmt(M.mir[id]) : ''}" placeholder="Real">` : '<b class="num c2dtot c2nada">0</b>'}${quesoSel(id)}
       ${ab ? (editable ? `<span class="c2f"><i>Resto <button class="c2rq" data-c2rq="${esc(id)}" title="Quitar el resto">✕</button></i><input class="c2rsi" inputmode="numeric" enterkeyhint="done" maxlength="6" autocomplete="off" data-c2rs="${esc(id)}" value="${z.resto ? fmt(z.resto) : ''}" placeholder="0"></span>` : L('Resto', z.resto)) : editable ? `<button class="c2f c2rx" data-c2ry="${esc(id)}"><i>+ Resto</i>${y ? `<b>${fmt(y)}</b>` : ''}</button>` : ''}
       ${its[id].map(q => L(q.t, q.l)).join('')}${z.agua ? L('Agua', z.agua) : ''}
       <span class="c2fz"></span>${hay ? `<span class="c2di2" data-c2mird="${esc(id)}">${mirDif(M, id)}</span>` : ''}${bandaEsp(z.esps)}</div>`; }).join(''); }
@@ -2071,11 +2071,13 @@ function contadores2(v, u) {
   const quesoCol = q => (QUESOS.find(z => z[0] === q) || [])[2] || '';
   // Con el queso elegido, toda la tarjeta del depósito toma su color: se cambian ahí las variables, del color entero al más claro (mezclado a mano: el Chrome del PC no tiene color-mix)
   const quesoTinte = (q, x) => { const c = quesoCol(q); return '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(c.substr(i, 2), 16)) * x).toString(16).padStart(2, '0')).join(''); };
-  const quesoVars = q => !quesoCol(q) ? {} : { '--brand': quesoCol(q), '--brand-soft': quesoTinte(q, .3), '--line': quesoTinte(q, .45), '--surface2': quesoTinte(q, .09) };
-  const quesoCss = q => Object.entries(quesoVars(q)).map(([k, v]) => `${k}:${v};`).join('');
-  const quesoDe = d => (((R.parte || {}).quesos || []).find(z => String(z.dep) === String(d)) || {}).q || '';
+  const quesoVars = (q, vacio) => !quesoCol(q) ? {} : { '--brand': quesoCol(q), '--brand-soft': quesoTinte(q, vacio ? .14 : .3), '--line': quesoTinte(q, vacio ? .22 : .45), '--surface2': quesoTinte(q, vacio ? .03 : .09) };
+  const quesoCss = (q, vacio) => Object.entries(quesoVars(q, vacio)).map(([k, v]) => `${k}:${v};`).join('');
+  // (v217) Lo habitual sale ya puesto y se puede cambiar cada día; el 4 y el 5 son comodín. Los días anteriores al 28/12/2026 no se suponen
+  const QUESO_HAB = { 1: 'CA', 2: 'ME', 3: 'OV' }, quesoHab = d => String(R.dia || '').split('/').reverse().join('') >= '20261228' ? QUESO_HAB[d] || '' : '';
+  const quesoDe = d => (((R.parte || {}).quesos || []).find(z => String(z.dep) === String(d)) || {}).q || quesoHab(d);
   const quesoSel = d => { const q = quesoDe(d), ops = QUESOS.some(z => z[0] === q) || !q ? QUESOS : QUESOS.concat([[q, '']]);
-    return `<select class="c2qs${q ? '' : ' c2qf'}" data-c2qs="${esc(d)}" style="color:${quesoCol(q)}" aria-label="Tipo de queso del depósito ${esc(d)}"><option value="" style="color:var(--muted)">${q ? 'QUITAR' : 'QUESO…'}</option>${ops.map(([c, n, k]) => `<option value="${esc(c)}" style="color:${k || 'var(--ink)'};font-weight:700"${c === q ? ' selected' : ''}>${esc(n || c)}</option>`).join('')}</select>`; };
+    return `<select class="c2qs${q ? '' : ' c2qf'}" data-c2qs="${esc(d)}" style="color:${quesoCol(q)}" aria-label="Tipo de queso del depósito ${esc(d)}">${quesoHab(d) ? '' : `<option value="" style="color:var(--muted)">${q ? 'QUITAR' : 'QUESO…'}</option>`}${ops.map(([c, n, k]) => `<option value="${esc(c)}" style="color:${k || 'var(--ink)'};font-weight:700"${c === q ? ' selected' : ''}>${esc(n || c)}</option>`).join('')}</select>`; };
   const mirDif = (M, d) => { const n = M.d[d]; if (n == null) return M.tot[d] > 0 ? `<b class="muted">${fmt(M.tot[d])}</b><small class="muted">Suma</small>` : ''; const a = Math.abs(n), [c, t] = a >= 200 ? ['var(--bad)', 'No cuadra'] : a >= 150 ? ['var(--warn)', 'Justo'] : ['var(--ok)', '✓ Cuadra']; return `<b style="color:${c}">${n > 0 ? '+' : n < 0 ? '−' : ''}${fmt(a)}</b><small style="color:${c}">${t}</small>`; };
   const mirProp = M => { const z = M.mejor; if (!z) return ''; const sg = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
     return `<div class="${Math.max(Math.abs(M.d[z.a]), Math.abs(M.d[z.de])) >= 150 ? 'msg warn ' : ''}stack" style="gap:8px;margin:0"><span>Arrastre del <b>${esc(z.id)}</b> al depósito ${esc(z.a)}: puso <b>${fmt(z.arr)}</b>. Con <b>${fmt(z.nuevo)}</b> quedan ${sg(z.dDe)} en el ${esc(z.de)} y ${sg(z.dA)} en el ${esc(z.a)}.</span><button class="btn" id="c2mirOk" style="width:auto;min-height:40px;padding:4px 16px">Poner ${fmt(z.nuevo)}</button></div>`; };
@@ -2143,9 +2145,10 @@ function contadores2(v, u) {
     mirManda(pe, dia); };
   const quesoGuarda = sel => { const d = sel.dataset.c2qs, q = sel.value, pe = R.parte = R.parte || {};
     pe.quesos = (pe.quesos || []).filter(z => String(z.dep) !== d); if (q) pe.quesos.push({ dep: d, q }); sel.classList.toggle('c2qf', !q); sel.style.color = quesoCol(q);
-    const t = sel.closest('[data-c2dp]'), qv = quesoVars(q); if (t) ['--brand', '--brand-soft', '--line', '--surface2'].forEach(k => qv[k] ? t.style.setProperty(k, qv[k]) : t.style.removeProperty(k)); mirManda(pe, R.dia); };
-  const mirManda = (pe, dia) => {
-    const e = $('#c2mirE'), manda = async () => { try { await api('guardarMirilla', { fecha: dia, mirilla: pe.mirilla || [], quesos: pe.quesos || [] }); if ($('#c2mirE')) $('#c2mirE').textContent = '· guardado'; }
+    const t = sel.closest('[data-c2dp]'), qv = t ? quesoVars(q, 'vacio' in t.dataset) : {}; if (t) ['--brand', '--brand-soft', '--line', '--surface2'].forEach(k => qv[k] ? t.style.setProperty(k, qv[k]) : t.style.removeProperty(k)); mirManda(pe, R.dia); };
+  const mirManda = (pe, dia) => {   // el queso habitual se guarda en cuanto el depósito tiene litros, aunque no se haya tocado
+    const qs = (pe.quesos || []).concat((pe.mirilla || []).filter(z => !(pe.quesos || []).some(y => String(y.dep) === String(z.dep)) && quesoHab(z.dep)).map(z => ({ dep: String(z.dep), q: quesoHab(z.dep) })));
+    const e = $('#c2mirE'), manda = async () => { try { await api('guardarMirilla', { fecha: dia, mirilla: pe.mirilla || [], quesos: qs }); if ($('#c2mirE')) $('#c2mirE').textContent = '· guardado'; }
       catch (x) { if ($('#c2mirE')) $('#c2mirE').textContent = esRed(x) ? '· sin conexión, se reintenta' : '· no guardado: ' + x.message; if (esRed(x)) C2.tM = setTimeout(manda, 20000); } };
     if (e) e.textContent = '· guardando…'; clearTimeout(C2.tM); C2.tM = setTimeout(manda, 1200); };
   enlDeps();

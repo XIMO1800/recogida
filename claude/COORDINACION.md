@@ -12,7 +12,8 @@ Dos conversaciones trabajan sobre este repositorio. Antes de subir nada, descarg
   importar varias veces machaca lo anterior; formato: aceptado tal cual.
 - El D se rehace al guardar el parte (restos) y al guardar los litros reales (guardarMirilla).
 - Tipo de queso de cada depósito (API 38, 27/12/2026): columna QUESO de PARTE_DIA, `2:ME|3:OV`, con los códigos T.Q. del programa
-  de gestión. **Todavía no va en el D**: propuesto a Bernardo en la 5.ª columna de REAL, pendiente de que lo confirme:
+  de gestión. Formato aceptado por Bernardo el 28/12/2026, en la 5.ª columna de REAL. **Apagado** hasta que lo
+  tenga instalado: se enciende poniendo en la hoja CONFIG `QUESO_EN_D` = `SI`:
   `dd/mm/aaaa;T;0;REAL;ME;litros;dep;litros;;;;;;;;;;`
 
 ## ANALÍTICAS (oficina.html, repositorio tracequeso)

@@ -15,7 +15,7 @@ function doGet(e) {
 }
 
 /** Versión de la API: se ve en la app junto a la de la app («v100 · API 2»). Subirla en cada cambio de este archivo. */
-const API_VERSION = 38;
+const API_VERSION = 39;
 
 function doPost(e) {
   try {
@@ -921,8 +921,8 @@ function parteDia_(fecha, obj) {
 }
 /** Oficina: litros que se ven por la mirilla de cada depósito al acabar el día. Va aparte del parte: no toca su sello, pero
  *  rehace el fichero D del día, que lleva esos litros en las líneas REAL. mirilla: [{dep, l}] con todos los depósitos del día.
- *  quesos: [{dep, q}], a qué tipo de queso se destina la leche de cada depósito (columna QUESO, «2:ME|3:OV»). Todavía NO va en el D:
- *  falta acordar el formato con Bernardo. Por eso, si solo cambia el queso, el fichero no se toca. */
+ *  quesos: [{dep, q}], a qué tipo de queso se destina la leche de cada depósito (columna QUESO, «2:ME|3:OV»). Solo va en el D si
+ *  CONFIG tiene QUESO_EN_D = SI (ver lineasRealResto_); mientras no, si solo cambia el queso, el fichero no se toca. */
 function guardarMirilla(req, c) {
   const fecha = String(req.fecha || ahora_('dd/MM/yyyy'));
   if (!fechaNum_(fecha) || !Array.isArray(req.mirilla)) throw new Error('Faltan los datos de la mirilla.');
@@ -941,7 +941,7 @@ function guardarMirilla(req, c) {
     parteDia_(dia, obj);
     soloQueso = obj.QUESO !== undefined && String(antes.MIRILLA || '') === obj.MIRILLA && String(antes.QUESO || '') !== obj.QUESO;
   } finally { lock.releaseLock(); }
-  let fichero = ''; if (!soloQueso) try { fichero = exportarDia_(fecha2_(fecha)); } catch (e) {}   // las líneas REAL van en el D
+  let fichero = ''; if (!soloQueso || quesoEnD_()) try { fichero = exportarDia_(fecha2_(fecha)); } catch (e) {}   // las líneas REAL van en el D
   return { ok: true, fichero: fichero };
 }
 /** Calidad firma la verificación del parte de recepción de un día (equivale a la firma en verde). */
@@ -1623,15 +1623,19 @@ function exportarDia_(fecha) {
   const corto = carpeta.getFilesByName(nombre.replace('0.TXT', '.TXT')); while (corto.hasNext()) corto.next().setTrashed(true);
   return nombre;
 }
+/** El tipo de queso va en el fichero D solo cuando Bernardo tenga lista su lectura: se enciende en CONFIG con QUESO_EN_D = SI. */
+function quesoEnD_() { return String(cfg_().QUESO_EN_D || '').trim().toUpperCase() === 'SI'; }
 /** Líneas REAL (litros que se ven en cada depósito al acabar el día, de MIRILLA) y RESTO (leche del día anterior que no se
  *  fabricó, de RESTOS), al final del fichero D, con las 18 columnas como el agua. Una por depósito y solo si hay dato.
- *  Acordado con Bernardo (26/12/2026): fecha;T;0;REAL;;litros;dep;litros;;;;;;;;;; */
+ *  Acordado con Bernardo (26/12/2026): fecha;T;0;REAL;;litros;dep;litros;;;;;;;;;;
+ *  Con QUESO_EN_D, la 5.ª columna de REAL lleva el tipo de queso (formato aceptado por Bernardo el 28/12/2026): …;REAL;ME;litros;… */
 function lineasRealResto_(fecha) {
   if (!SS.getSheetByName('PARTE_DIA')) return [];
   const n = fechaNum_(fecha), p = tabla_('PARTE_DIA').filas.filter(function (r) { return fechaNum_(r.FECHA) === n; })[0];
   if (!p) return [];
+  const queso = {}; if (quesoEnD_()) quesos_(p.QUESO).forEach(function (z) { queso[z.dep] = z.q; });
   const lin = function (tipo, t) { return restos_(t).map(function (z) { const d = String(z.dep).replace(/^S/i, ''), l = Math.round(z.l);
-    return [fecha, 'T', 0, tipo, '', l, d, l, '', '', '', '', '', '', '', '', '', ''].join(';'); }); };
+    return [fecha, 'T', 0, tipo, tipo === 'REAL' ? queso[z.dep] || '' : '', l, d, l, '', '', '', '', '', '', '', '', '', ''].join(';'); }); };
   return lin('REAL', p.MIRILLA).concat(lin('RESTO', p.RESTOS));
 }
 /** Líneas del agua: una por código (AG1/AG2) con hasta 3 depósitos. */
